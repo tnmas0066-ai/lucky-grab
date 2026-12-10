@@ -47,6 +47,8 @@ button{font:inherit;cursor:pointer}
 .pc .av{width:clamp(44px,7vmin,76px);aspect-ratio:1;border-radius:50%;background:var(--acc) center/cover;display:grid;place-items:center;font:700 clamp(20px,3.4vmin,34px) Prompt;color:#333;flex:none;border:3px solid #fff}
 .pc small{display:block;opacity:.7;font-size:clamp(12px,1.8vmin,18px)}
 .pc b{font-size:clamp(18px,3.4vmin,38px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.queue{position:fixed;left:50%;top:calc(clamp(70px,14vh,150px) + clamp(64px,10vmin,100px));transform:translateX(-50%);background:rgba(20,20,20,.5);backdrop-filter:blur(8px);padding:6px 16px;border-radius:999px;font-size:clamp(13px,2vmin,20px);white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis;display:none;pointer-events:none}
+.queue.on{display:block}.queue b{color:var(--acc)}
 .banner{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%) scale(.7);opacity:0;transition:.35s cubic-bezier(.2,1.6,.4,1);text-align:center;pointer-events:none;width:92vw}
 .banner.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
 .banner h2{margin:0;font:700 clamp(44px,10vmin,130px)/1.05 Oswald,Prompt,sans-serif;color:#fff;text-shadow:0 6px 30px rgba(0,0,0,.45)}
@@ -91,6 +93,7 @@ button{font:inherit;cursor:pointer}
   <div id="stage"></div>
   <div class="ring" id="ring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="5"/><circle id="ringArc" cx="32" cy="32" r="27" fill="none" stroke="#b8f23a" stroke-width="5" stroke-linecap="round" stroke-dasharray="169.6" stroke-dashoffset="0"/></svg><b id="ringNum">30</b></div>
   <div class="qr" id="qr"><div class="code msg" id="qrCode">กำลังเตรียม QR…</div><p>สแกนเพื่อร่วมเล่น Lucky Grab<br>ลุ้นคีบของรางวัลพิเศษ!</p><h1>LUCKY GRAB</h1></div>
+  <div class="queue" id="queue"></div>
   <div class="pc" id="pc"><div class="av" id="pcAv"></div><div><small>กำลังเล่น</small><b id="pcName"></b></div></div>
   <div class="banner" id="banner"><h2></h2><p></p></div>
   <canvas id="conf"></canvas>
@@ -178,6 +181,8 @@ button{font:inherit;cursor:pointer}
 .ctl[data-s=wait] .ow,.ctl[data-s=grabbing] .ow,.ctl[data-s=connecting] .ow,.ctl[data-s=error] .ow{display:flex}
 .ow svg{width:min(70px,16cqmin);animation:sway 1.6s ease-in-out infinite alternate;transform-origin:50% 0}
 @keyframes sway{from{transform:rotate(-8deg)}to{transform:rotate(8deg)}}
+.ow .leave{display:none;margin-top:16px;border:1px solid rgba(255,255,255,.4);background:none;color:#fff;border-radius:999px;padding:8px 20px;min-height:44px}.ctl.q .ow .leave{display:inline-block}
+.ctl.turn .tip{color:var(--cink);opacity:1;font-weight:600;background:var(--acc);display:inline-block;padding:2px 12px;border-radius:999px}
 .ow p{margin:12px 0 0;font-size:clamp(14px,3.4cqmin,20px);line-height:1.5;font-weight:600}
 .oj{background:var(--cbg);gap:2.4cqmin}
 .ctl[data-s=join] .oj{display:flex}
@@ -210,12 +215,46 @@ button{font:inherit;cursor:pointer}
 <div id="controller" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","cannon-es":"https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"}}</script>
 <script type="module">
 /* ---------------- shared ---------------- */
-const PREFIX = 'luckygrab-v1-';
-const hashRoom = (location.hash.match(/^#c-([a-z0-9]+)$/) || [])[1];
+const TOPIC = 'luckygrab/v2/';
+const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
+const hashM = location.hash.match(/^#c-([a-z0-9]+)(?:-(\d))?$/), hashRoom = hashM?.[1], hashBroker = Math.min(BROKERS.length - 1, +(hashM?.[2] || 0));
+/* tiny MQTT 3.1.1 client over WebSocket (QoS 0) — messages relay through a public broker, so phones on 4G and screens on Wi-Fi connect in seconds */
+function mqttClient(url, { id, subs, will, onUp, onDown, onMessage }) {
+  const te = new TextEncoder(), td = new TextDecoder();
+  const str = x => { const b = typeof x === 'string' ? te.encode(x) : x; return [b.length >> 8, b.length & 255, ...b]; };
+  const vlen = n => { const o = []; do { let d = n % 128; n = Math.floor(n / 128); if (n > 0) d |= 128; o.push(d); } while (n > 0); return o; };
+  const pkt = (h, body) => new Uint8Array([h, ...vlen(body.length), ...body]);
+  let ws, buf = new Uint8Array(0), ping, alive = true, up = false, pid = 1;
+  const send = b => { try { if (ws?.readyState === 1) { ws.send(b); return true; } } catch {} return false; };
+  function open() {
+    try { ws = new WebSocket(url, 'mqtt'); } catch { setTimeout(() => alive && open(), 3000); return; }
+    ws.binaryType = 'arraybuffer'; buf = new Uint8Array(0);
+    ws.onopen = () => { let flags = 0x02; const pay = [...str(id)]; if (will) { flags |= 0x04; pay.push(...str(will.topic), ...str(will.msg)); } send(pkt(0x10, [...str('MQTT'), 4, flags, 0, 30, ...pay])); };
+    ws.onmessage = e => { const d = new Uint8Array(e.data), n = new Uint8Array(buf.length + d.length); n.set(buf); n.set(d, buf.length); buf = n; parse(); };
+    ws.onclose = () => { clearInterval(ping); if (up) { up = false; onDown?.(); } if (alive) setTimeout(() => alive && open(), 1500); };
+    ws.onerror = () => {};
+  }
+  function parse() {
+    while (buf.length >= 2) {
+      let i = 1, mult = 1, rl = 0, b;
+      do { if (i >= buf.length) return; b = buf[i++]; rl += (b & 127) * mult; mult *= 128; } while (b & 128);
+      if (buf.length < i + rl) return;
+      const h = buf[0], body = buf.slice(i, i + rl); buf = buf.slice(i + rl);
+      if (h >> 4 === 2 && body[1] === 0) {
+        up = true; for (const t of subs) { const k = (pid++ % 65535) + 1; send(pkt(0x82, [k >> 8, k & 255, ...str(t), 0])); }
+        clearInterval(ping); ping = setInterval(() => send(new Uint8Array([0xC0, 0])), 20000); onUp?.();
+      } else if (h >> 4 === 3) {
+        const tl = (body[0] << 8) | body[1]; let off = 2 + tl + (((h >> 1) & 3) ? 2 : 0);
+        try { onMessage(td.decode(body.subarray(2, 2 + tl)), JSON.parse(td.decode(body.subarray(off)))); } catch {}
+      }
+    }
+  }
+  open();
+  return { publish: (topic, obj) => up && send(pkt(0x30, [...str(topic), ...te.encode(JSON.stringify(obj))])), close() { alive = false; clearInterval(ping); try { ws.close(); } catch {} }, get up() { return up; } };
+}
 const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } } };
 const rid = () => Math.random().toString(36).slice(2, 8);
@@ -260,7 +299,7 @@ function buildController(root, send, opts = {}) {
     <div class="ov oj"><small>LUCKY GRAB®</small><h3>ใส่ชื่อของคุณก่อนเริ่มเล่น</h3>
       <div class="jrow"><label class="jav">+ รูป<input type="file" accept="image/*" hidden></label><input class="jnm" maxlength="24" placeholder="ชื่อของคุณ" enterkeyhint="done"></div>
       <button class="jgo" disabled>ตกลง</button></div>
-    <div class="ov ow">${CLAW_SVG}<p class="wmsg"></p></div>
+    <div class="ov ow">${CLAW_SVG}<p class="wmsg"></p><button class="leave">ออกจากคิว</button></div>
     <div class="ov orz"><canvas></canvas><small>LUCKY GRAB®</small><h2></h2><p class="prize"></p><p class="sub"></p><div class="claim"></div><button class="again">เล่นอีกครั้ง</button></div>
   </div>`;
   const el = root.firstElementChild, $ = s => el.querySelector(s);
@@ -280,7 +319,12 @@ function buildController(root, send, opts = {}) {
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) dpad.addEventListener(ev, () => setDir(0, 0));
   grab.addEventListener('pointerdown', () => { grab.classList.add('down'); if (state === 'play') { send({ t: 'grab' }); try { navigator.vibrate?.(40); } catch {} } });
   for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) grab.addEventListener(ev, () => grab.classList.remove('down'));
-  $('.startb').addEventListener('click', () => send({ t: 'start', name: profile?.name || 'ผู้เล่น', photo: profile?.photo || '' }));
+  const startb = $('.startb'), tip = $('.tip'), TIP = tip.textContent;
+  startb.addEventListener('click', () => send({ t: 'start', name: profile?.name || 'ผู้เล่น', photo: profile?.photo || '' }));
+  $('.leave').addEventListener('click', () => send({ t: 'leave' }));
+  let note = '';
+  const ready = (btn, msg, turn) => { startb.textContent = btn; tip.textContent = (note ? note + ' · ' : '') + msg; note = ''; el.classList.toggle('turn', !!turn); el.classList.remove('q');
+    if (!profile) { setJav(); set('join'); setTimeout(() => jnm.focus(), 50); } else set('start'); };
   $('.again').addEventListener('click', () => { set('start'); send({ t: 'hello' }); });
   who.addEventListener('click', () => { jnm.value = profile?.name || ''; draftPhoto = profile?.photo || ''; setJav(); jgo.disabled = !jnm.value.trim(); set('join'); });
   jnm.addEventListener('input', () => jgo.disabled = !jnm.value.trim());
@@ -294,10 +338,13 @@ function buildController(root, send, opts = {}) {
     el,
     receive(m) {
       if (m.t === 'theme') el.classList.toggle('gold', m.name === 'gold');
-      else if (m.t === 'ready') { if (state === 'result' || state === 'join') return; timer.textContent = fmt(m.time * 1000); if (!profile) { setJav(); set('join'); setTimeout(() => jnm.focus(), 50); } else set('start'); }
-      else if (m.t === 'play') { endAt = performance.now() + m.ms; set('play'); }
-      else if (m.t === 'grabbing') { wmsg.innerHTML = 'กำลังคีบ… ลุ้นกันเลย!<br>ดูผลบนจอใหญ่'; set('grabbing'); }
-      else if (m.t === 'wait') { if (state === 'result' || state === 'join') return; wmsg.innerHTML = 'มีผู้เล่นคนอื่นกำลังเล่นอยู่<br>กรุณารอสักครู่ แล้วกดเริ่มเกมอีกครั้ง'; set('wait'); setTimeout(() => { if (state === 'wait') send({ t: 'hello' }); }, 2500); }
+      else if (m.t === 'ready') { if (state === 'result' || state === 'join') return; timer.textContent = fmt(m.time * 1000); ready('เริ่มเกม', TIP); }
+      else if (m.t === 'busy' || m.t === 'wait') { if (state === 'result' || state === 'join') return; ready('ต่อคิว', m.n ? `มีคนกำลังเล่นอยู่ · รอคิว ${m.n} คน` : 'มีคนกำลังเล่นอยู่ กดต่อคิวได้เลย'); }
+      else if (m.t === 'turn') { if (state === 'join') return; ready('เริ่มเลย!', `ถึงคิวคุณแล้ว! กดเริ่มภายใน ${m.sec || 20} วินาที`, true); try { navigator.vibrate?.([200, 100, 200]); } catch {} }
+      else if (m.t === 'queued') { if (state === 'result') return; el.classList.add('q'); el.classList.remove('turn'); wmsg.innerHTML = `คุณอยู่คิวที่ ${m.pos | 0}<br><small style="font-weight:400;opacity:.8">ถึงคิวแล้วมือถือจะสั่นเตือน อย่าปิดหน้านี้นะ</small>`; set('wait'); }
+      else if (m.t === 'skipped') note = 'หมดเวลา ข้ามคิวแล้ว';
+      else if (m.t === 'play') { endAt = performance.now() + m.ms; el.classList.remove('q', 'turn'); set('play'); }
+      else if (m.t === 'grabbing') { el.classList.remove('q'); wmsg.innerHTML = 'กำลังคีบ… ลุ้นกันเลย!<br>ดูผลบนจอใหญ่'; set('grabbing'); }
       else if (m.t === 'result') {
         orz.classList.toggle('lose', !m.win); orz.querySelector('.gift')?.remove();
         orz.querySelector('h2').textContent = m.win ? 'ยินดีด้วย!' : 'เสียดายจัง!';
@@ -309,7 +356,7 @@ function buildController(root, send, opts = {}) {
         if (m.win) { if (img) { const i = new Image(); i.className = 'gift'; i.src = img; i.alt = ''; orz.appendChild(i); } else orz.insertAdjacentHTML('beforeend', GIFT_SVG); }
         set('result'); if (m.win) { confetti(orz.querySelector('canvas'), ['#fff', '#f3cf63', '#e98aa0', '#c9e4ff']); try { navigator.vibrate?.([80, 60, 160]); } catch {} }
       }
-      else if (m.t === 'status') { wmsg.innerHTML = m.text; set(m.err ? 'error' : 'connecting'); }
+      else if (m.t === 'status') { el.classList.remove('q'); wmsg.innerHTML = m.text; set(m.err ? 'error' : 'connecting'); }
     }
   };
 }
@@ -317,19 +364,19 @@ function buildController(root, send, opts = {}) {
 /* ---------------- phone controller mode ---------------- */
 if (hashRoom) {
   const root = document.getElementById('controller'); root.hidden = false;
-  let conn = null;
-  const ctl = buildController(root, m => { if (conn?.open) conn.send(m); }, { askName: true });
+  const cid = 'lgp' + rid() + rid(), T = TOPIC + hashRoom;
+  let net = null, heard = false, waitT;
+  const send = m => net?.publish(T + '/up', { ...m, cid });
+  const ctl = buildController(root, send, { askName: true });
   ctl.receive({ t: 'status', text: 'กำลังเชื่อมต่อกับจอเกม…' });
-  try {
-    const peer = new Peer();
-    peer.on('open', () => {
-      conn = peer.connect(PREFIX + hashRoom, { reliable: true });
-      conn.on('open', () => conn.send({ t: 'hello' }));
-      conn.on('data', m => ctl.receive(m));
-      conn.on('close', () => ctl.receive({ t: 'status', err: 1, text: 'การเชื่อมต่อหลุด<br>กรุณาสแกน QR ใหม่อีกครั้ง' }));
-    });
-    peer.on('error', e => ctl.receive({ t: 'status', err: 1, text: e.type === 'peer-unavailable' ? 'ไม่พบจอเกมนี้<br>กรุณาสแกน QR บนจออีกครั้ง' : 'เชื่อมต่อไม่สำเร็จ<br>ลองรีเฟรชหน้านี้' }));
-  } catch { ctl.receive({ t: 'status', err: 1, text: 'อุปกรณ์นี้ไม่รองรับการเชื่อมต่อ' }); }
+  const noScreen = () => { if (!heard) ctl.receive({ t: 'status', err: 1, text: 'ยังไม่พบจอเกม<br>ตรวจว่าจอเปิดอยู่ แล้วสแกน QR บนจออีกครั้ง' }); };
+  net = mqttClient(BROKERS[hashBroker], { id: cid, subs: [T + '/d/' + cid], will: { topic: T + '/up', msg: JSON.stringify({ cid, t: 'bye' }) },
+    onUp: () => { heard = false; send({ t: 'hello' }); clearTimeout(waitT); waitT = setTimeout(noScreen, 7000); },
+    onDown: () => ctl.receive({ t: 'status', text: 'สัญญาณหลุด กำลังเชื่อมต่อใหม่…' }),
+    onMessage: (t, m) => { heard = true; ctl.receive(m); } });
+  setTimeout(() => { if (!net.up) ctl.receive({ t: 'status', text: 'อินเทอร์เน็ตช้า กำลังพยายามเชื่อมต่อ…' }); }, 6000);
+  setInterval(() => send({ t: 'ping' }), 5000);
+  addEventListener('pagehide', () => send({ t: 'bye' }));
 } else {
   runDisplay();
 }
@@ -523,16 +570,41 @@ async function runDisplay() {
 
   // game state
   const G = { phase: 'idle', player: null, prof: null, last: null, dir: { x: 0, z: 0 }, endAt: 0, x: 0, z: 0, y: TOP, open: OPEN, target: 0, t: 0, held: null, willWin: false, slipY: 0, slipped: false };
-  const conns = new Set();
+  const conns = new Map();
   let localCtl = null;
-  const sendTo = (c, m) => { if (c === 'local') localCtl?.receive(m); else if (c?.open) try { c.send(m); } catch {} };
-  const statusFor = c => G.phase === 'idle' ? { t: 'ready', time: S.time } : c === G.player ? (G.phase === 'play' ? { t: 'play', ms: G.endAt - performance.now() } : { t: 'grabbing' }) : { t: 'wait' };
-  const everyone = () => [...conns, 'local'];
+  const sendTo = (c, m) => { if (c === 'local') localCtl?.receive(m); else if (c) net?.publish(TOPIC + S.room + '/d/' + c, m); };
+  const Q = []; let offerUntil = 0;
+  const qIdx = c => Q.findIndex(q => q.c === c);
+  const statusFor = c => {
+    if (c === G.player && G.phase !== 'idle') return G.phase === 'play' ? { t: 'play', ms: G.endAt - performance.now() } : { t: 'grabbing' };
+    const i = qIdx(c);
+    if (G.phase === 'idle' && i === 0) return { t: 'turn', time: S.time, sec: Math.max(1, Math.ceil((offerUntil - Date.now()) / 1000)) };
+    if (i >= 0) return { t: 'queued', pos: i + 1, n: Q.length };
+    if (G.phase === 'idle' && !Q.length) return { t: 'ready', time: S.time };
+    return { t: 'busy', time: S.time, n: Q.length };
+  };
+  function renderQueue() {
+    const el = document.getElementById('queue');
+    const names = Q.map(q => esc(q.name));
+    el.innerHTML = !Q.length ? '' : G.phase === 'idle' ? `ถึงคิว <b>${names[0]}</b> กดเริ่มบนมือถือ${names.length > 1 ? ' · ถัดไป ' + names.slice(1, 4).join(' · ') : ''}`
+      : `คิวถัดไป: <b>${names.slice(0, 3).join('</b> · <b>')}</b>${Q.length > 3 ? ` +${Q.length - 3}` : ''}`;
+    el.classList.toggle('on', !!Q.length); updStat();
+  }
+  function offerNext() { offerUntil = Date.now() + 20000; renderQueue(); broadcast(); if (Q[0]) banner('คิวต่อไป', Q[0].name, 2000); }
+  function dropConn(c) { const i = qIdx(c); if (i >= 0) { Q.splice(i, 1); if (i === 0 && G.phase === 'idle') offerNext(); else { renderQueue(); broadcast(); } } if (c === G.player) G.dir = { x: 0, z: 0 }; }
+  setInterval(() => { if (G.phase === 'idle' && Q.length && Date.now() > offerUntil) { const q = Q.shift(); sendTo(q.c, { t: 'skipped' }); sendTo(q.c, statusFor(q.c)); offerNext(); } }, 1000);
+  const everyone = () => [...conns.keys(), 'local'];
   const broadcast = skip => { for (const c of everyone()) if (c !== G.player && c !== skip) sendTo(c, statusFor(c)); };
   function handle(src, m) {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'hello') { sendTo(src, { t: 'theme', name: S.theme }); sendTo(src, statusFor(src)); }
-    else if (m.t === 'start') { if (G.phase === 'idle') startGame(src, { name: String(m.name || 'ผู้เล่น').slice(0, 24), photo: safeImg(m.photo) }); else if (src !== G.player) sendTo(src, { t: 'wait' }); }
+    else if (m.t === 'start') {
+      if (src === G.player && G.phase !== 'idle') return;
+      const prof = { name: String(m.name || 'ผู้เล่น').slice(0, 24), photo: safeImg(m.photo) };
+      if (G.phase === 'idle' && (!Q.length || Q[0].c === src)) { if (Q.length) Q.shift(); startGame(src, prof); renderQueue(); }
+      else { if (qIdx(src) < 0) Q.push({ c: src, ...prof }); renderQueue(); sendTo(src, statusFor(src)); broadcast(); }
+    }
+    else if (m.t === 'leave') { const i = qIdx(src); if (i >= 0) { Q.splice(i, 1); if (i === 0 && G.phase === 'idle') offerNext(); else { renderQueue(); broadcast(); } } sendTo(src, statusFor(src)); }
     else if (m.t === 'dir') { if (src === G.player) G.dir = { x: Math.sign(m.x) || 0, z: Math.sign(m.z) || 0 }; }
     else if (m.t === 'grab') { if (src === G.player && G.phase === 'play') beginDrop(); }
   }
@@ -581,7 +653,7 @@ async function runDisplay() {
       banner('เสียดาย!', empty ? 'ของรางวัลหมดแล้ว' : G.slipped ? 'ลูกบอลหลุดไปนิดเดียว ลองใหม่อีกครั้ง' : 'คีบไม่โดน ลองใหม่อีกครั้งนะ', 2600);
     }
   }
-  function toIdle() { if (G.held) release(); G.last = G.player; G.phase = 'idle'; G.player = null; pc.classList.remove('on'); qrEl.classList.remove('dim'); broadcast(G.last); }
+  function toIdle() { if (G.held) release(); G.last = G.player; G.phase = 'idle'; G.player = null; pc.classList.remove('on'); qrEl.classList.remove('dim'); if (Q.length) { offerUntil = Date.now() + 20000; renderQueue(); } broadcast(G.last); }
 
   function resize() {
     const w = stageEl.clientWidth, h = stageEl.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h;
@@ -622,34 +694,45 @@ async function runDisplay() {
     renderer.render(scene, camera);
   }
 
-  // networking — phones connect over WebRTC (works when this file is hosted on a normal https website)
+  // networking — phones and screen talk through a public MQTT broker
   const qrCode = document.getElementById('qrCode'), stat = document.getElementById('stat');
-  const updStat = () => stat.textContent = 'ผู้เล่นที่เชื่อมต่อ: ' + conns.size;
-  let peer = null;
+  let online = false;
+  const updStat = () => stat.textContent = (online ? '🟢 ' : '🔴 ออฟไลน์ กำลังเชื่อมต่อใหม่ · ') + 'ผู้เล่นที่เชื่อมต่อ: ' + conns.size + (Q.length ? ' · รอคิว: ' + Q.length : '');
+  let net = null, netGen = 0;
+  if (!/^[a-z0-9]{10,}$/.test(S.room)) { S.room = rid() + rid(); save(); }
   function showQR() {
-    const base = (S.base || location.href).split('#')[0], url = base + '#c-' + S.room;
+    const base = (S.base || location.href).split('#')[0], url = base + '#c-' + S.room + '-' + (S.broker | 0);
     try { const q = qrcode(0, 'M'); q.addData(url); q.make(); qrCode.className = 'code'; qrCode.innerHTML = q.createSvgTag({ cellSize: 4, margin: 1, scalable: true }); qrCode.title = url; } catch { qrCode.textContent = url; }
+  }
+  function onNet(m) {
+    if (!m || typeof m.cid !== 'string' || m.cid.length > 40) return;
+    const c = m.cid;
+    if (m.t === 'bye') { if (conns.delete(c)) updStat(); dropConn(c); return; }
+    const isNew = !conns.has(c); conns.set(c, Date.now()); if (isNew) updStat();
+    if (m.t !== 'ping') handle(c, m); else if (isNew) handle(c, { t: 'hello' });
+  }
+  setInterval(() => { const now = Date.now(); for (const [c, t] of conns) if (now - t > 16000) { conns.delete(c); updStat(); dropConn(c); } }, 4000);
+  function startPeer() {
+    net?.close(); conns.clear(); updStat();
+    if (!/^https?:$/.test(location.protocol) || typeof WebSocket === 'undefined') { qrNote(); return; }
+    const gen = ++netGen; let b = (S.broker | 0) % BROKERS.length, tries = 0;
+    qrCode.className = 'code msg'; qrCode.textContent = 'กำลังเปิดห้อง…';
+    const attempt = () => {
+      if (gen !== netGen) return;
+      net?.close();
+      const T = TOPIC + S.room;
+      net = mqttClient(BROKERS[b], { id: 'lgd' + S.room, subs: [T + '/up'], onUp: () => { online = true; S.broker = b; save(); showQR(); updStat(); }, onDown: () => { online = false; updStat(); }, onMessage: (t, m) => onNet(m) });
+      const mine = net;
+      setTimeout(() => { if (gen === netGen && net === mine && !mine.up) { tries++; if (tries >= BROKERS.length) qrNote('เชื่อมต่ออินเทอร์เน็ตไม่ได้ กำลังลองใหม่…'); b = (b + 1) % BROKERS.length; attempt(); } }, 5000);
+    };
+    attempt();
   }
   function applyQR() {
     const dim = qrEl.classList.contains('dim');
     qrEl.className = 'qr ' + (S.qrPos === 'center' ? '' : 'corner ' + S.qrPos) + ' ' + S.qrSize + (dim ? ' dim' : '');
     for (const k of ['tl', 'tr', 'bl', 'br', 'center']) document.body.classList.toggle('qr-' + k, S.qrPos === k);
   }
-  function qrNote() { qrCode.className = 'code msg'; qrCode.innerHTML = 'โหมดสแกนด้วยมือถือต้องเปิดไฟล์นี้จากเว็บไซต์ที่โฮสต์เอง<br><b>กด 🎮 เพื่อทดลองเล่นบนจอนี้</b>'; }
-  function startPeer() {
-    try { peer?.destroy(); } catch {}
-    if (!/^https?:$/.test(location.protocol) || typeof Peer === 'undefined' || typeof RTCPeerConnection === 'undefined') { qrNote(); return; }
-    qrCode.className = 'code msg'; qrCode.textContent = 'กำลังเปิดห้อง…';
-    try { peer = new Peer(PREFIX + S.room); } catch { qrNote(); return; }
-    peer.on('open', showQR);
-    peer.on('connection', c => {
-      c.on('open', () => { conns.add(c); updStat(); });
-      c.on('data', m => handle(c, m));
-      c.on('close', () => { conns.delete(c); updStat(); if (c === G.player) G.dir = { x: 0, z: 0 }; });
-    });
-    peer.on('error', e => { if (e.type === 'unavailable-id') { S.room = rid(); save(); startPeer(); } else if (!peer.open) qrNote(); });
-    peer.on('disconnected', () => { try { peer.reconnect(); } catch {} });
-  }
+  function qrNote(msg) { qrCode.className = 'code msg'; qrCode.innerHTML = msg ? esc(msg) : 'โหมดสแกนด้วยมือถือต้องเปิดไฟล์นี้จากเว็บไซต์ที่โฮสต์เอง<br><b>กด 🎮 เพื่อทดลองเล่นบนจอนี้</b>'; }
 
   // local play + keyboard
   const localEl = document.getElementById('local');
@@ -719,7 +802,7 @@ async function runDisplay() {
   document.getElementById('clearWin').onclick = e => { if (e.target.dataset.sure) { winners = []; save(); renderHud(); renderWinners(); delete e.target.dataset.sure; e.target.textContent = 'ล้างรายชื่อ'; } else { e.target.dataset.sure = 1; e.target.textContent = 'กดอีกครั้งเพื่อยืนยัน'; } };
   document.getElementById('btnSet').onclick = openSet;
   document.getElementById('closeSet').onclick = () => modal.classList.remove('on');
-  document.getElementById('newRoom').onclick = () => { S.room = rid(); save(); startPeer(); document.getElementById('newRoom').textContent = 'สร้าง QR ใหม่แล้ว ✓'; };
+  document.getElementById('newRoom').onclick = () => { S.room = rid() + rid(); save(); startPeer(); document.getElementById('newRoom').textContent = 'สร้าง QR ใหม่แล้ว ✓'; };
   const lookKey = () => JSON.stringify(LOOK.map(k => S[k]));
   form.onsubmit = async e => {
     e.preventDefault(); readPrizes(); readLook();
@@ -730,13 +813,16 @@ async function runDisplay() {
     if (!save()) { banner('บันทึกไม่สำเร็จ', 'พื้นที่เก็บข้อมูลเต็ม ลองลบกล่องหรือใช้รูปที่เล็กลง', 4000); return; }
     renderHud(); applyQR(); modal.classList.remove('on');
     if (look !== lookKey()) { if (G.phase === 'idle') { building = true; await applyTheme(); building = false; } else banner('บันทึกแล้ว', 'กล่องใหม่จะแสดงหลังจบรอบนี้', 2000), pendingLook = true; }
-    if (bs !== S.base && peer?.open) showQR();
+    if (bs !== S.base && net?.up) showQR();
     broadcast();
   };
   let pendingLook = false;
   setInterval(async () => { if (pendingLook && G.phase === 'idle' && !building) { pendingLook = false; building = true; await applyTheme(); building = false; } }, 500);
 
   building = true; await applyTheme(); building = false;
+  // keep the screen awake for the whole event
+  let wake = null; const keepAwake = async () => { try { if (document.visibilityState === 'visible' && !wake) { wake = await navigator.wakeLock?.request('screen'); wake?.addEventListener('release', () => wake = null); } } catch {} };
+  document.addEventListener('visibilitychange', keepAwake); addEventListener('pointerdown', keepAwake); keepAwake();
   resize(); renderHud(); startPeer(); requestAnimationFrame(frame);
 }
 </script>
