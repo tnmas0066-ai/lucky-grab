@@ -47,6 +47,11 @@ button{font:inherit;cursor:pointer}
 .pc .av{width:clamp(44px,7vmin,76px);aspect-ratio:1;border-radius:50%;background:var(--acc) center/cover;display:grid;place-items:center;font:700 clamp(20px,3.4vmin,34px) Prompt;color:#333;flex:none;border:3px solid #fff}
 .pc small{display:block;opacity:.7;font-size:clamp(12px,1.8vmin,18px)}
 .pc b{font-size:clamp(18px,3.4vmin,38px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.tag{position:fixed;left:0;top:0;display:none;align-items:center;gap:8px;background:rgba(20,20,20,.62);backdrop-filter:blur(6px);padding:4px 16px 4px 4px;border-radius:999px;border:2px solid var(--acc);white-space:nowrap;pointer-events:none;font-weight:600;font-size:clamp(14px,2.3vmin,26px);will-change:transform;max-width:40vw}
+.tag i{width:1.8em;height:1.8em;flex:none;border-radius:50%;background:var(--acc) center/cover;display:grid;place-items:center;font-style:normal;color:#333;font-size:.9em}
+.tag span{overflow:hidden;text-overflow:ellipsis}
+.tag::after{content:"";position:absolute;left:50%;bottom:-8px;margin-left:-7px;border:7px solid transparent;border-bottom:0;border-top-color:var(--acc)}
+.tag.win{box-shadow:0 0 0 5px rgba(255,215,90,.6),0 0 30px rgba(255,215,90,.6)}
 .queue{position:fixed;left:50%;top:calc(clamp(70px,14vh,150px) + clamp(64px,10vmin,100px));transform:translateX(-50%);background:rgba(20,20,20,.5);backdrop-filter:blur(8px);padding:6px 16px;border-radius:999px;font-size:clamp(13px,2vmin,20px);white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis;display:none;pointer-events:none}
 .queue.on{display:block}.queue b{color:var(--acc)}
 .banner{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%) scale(.7);opacity:0;transition:.35s cubic-bezier(.2,1.6,.4,1);text-align:center;pointer-events:none;width:92vw}
@@ -93,6 +98,7 @@ button{font:inherit;cursor:pointer}
   <div id="stage"></div>
   <div class="ring" id="ring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="5"/><circle id="ringArc" cx="32" cy="32" r="27" fill="none" stroke="#b8f23a" stroke-width="5" stroke-linecap="round" stroke-dasharray="169.6" stroke-dashoffset="0"/></svg><b id="ringNum">30</b></div>
   <div class="qr" id="qr"><div class="code msg" id="qrCode">กำลังเตรียม QR…</div><p>สแกนเพื่อร่วมเล่น Lucky Grab<br>ลุ้นคีบของรางวัลพิเศษ!</p><h1>LUCKY GRAB</h1></div>
+  <div class="tag" id="tag"><i id="tagAv"></i><span id="tagName"></span></div>
   <div class="queue" id="queue"></div>
   <div class="pc" id="pc"><div class="av" id="pcAv"></div><div><small>กำลังเล่น</small><b id="pcName"></b></div></div>
   <div class="banner" id="banner"><h2></h2><p></p></div>
@@ -125,7 +131,10 @@ button{font:inherit;cursor:pointer}
       <label>ระดับ<select name="diff"><option value="easy">ง่าย — ได้รางวัลบ่อย</option><option value="normal">ปกติ</option><option value="hard">ยาก — ได้รางวัลน้อย</option><option value="custom">กำหนดเอง</option></select></label>
       <label><span>โอกาสได้รางวัลเมื่อคีบโดนลูกบอล: <b id="wrv"></b>%</span><input type="range" name="win" min="0" max="100" step="5"></label>
       <label><span>ระยะที่ถือว่าคีบโดน (ยิ่งน้อยยิ่งยาก): <b id="rdv"></b></span><input type="range" name="radius" min="0.5" max="1.1" step="0.05"></label>
-      <label>เวลาเล่นต่อรอบ (วินาที)<input type="number" name="time" min="10" max="90"></label>
+      <label>เวลาเล่นต่อรอบของผู้เล่นแต่ละคน (วินาที)<input type="number" name="time" min="5" max="180"></label>
+      <div class="row" id="timePre" style="justify-content:flex-start"><button type="button" data-t="15">15 วิ</button><button type="button" data-t="20">20 วิ</button><button type="button" data-t="30">30 วิ</button><button type="button" data-t="45">45 วิ</button><button type="button" data-t="60">60 วิ</button></div>
+      <small>นับถอยหลังบนจอและมือถือ หมดเวลาแล้วขาคีบจะลงคีบเอง ค่าใหม่มีผลตั้งแต่รอบถัดไป</small>
+      <label class="chk"><input type="checkbox" name="sound"> เปิดเสียงเกม (หลังเปิดเว็บ ให้คลิกที่จอ 1 ครั้งเพื่อเปิดเสียง)</label>
     </fieldset>
     <fieldset><legend>🎨 ลูกบอลของกล่องนี้</legend>
       <label>สไตล์ตู้<select name="theme"><option value="neon">Neon — ตู้สว่าง สีสด</option><option value="gold">Gold — โทนทอง/เงินหรูหรา</option></select></label>
@@ -466,6 +475,13 @@ async function runDisplay() {
     add(new THREE.BoxGeometry(W + 2 * ft + 6, 3, .4), fr, [0, -1.5 + .02, D / 2 + .2]);
     add(new THREE.BoxGeometry(3 + ft, H + 6, .4), fr, [-W / 2 - (3 + ft) / 2, H / 2, D / 2 + .2]);
     add(new THREE.BoxGeometry(3 + ft, H + 6, .4), fr, [W / 2 + (3 + ft) / 2, H / 2, D / 2 + .2]);
+    const acr = new THREE.MeshStandardMaterial({ color: 0xe6eef5, transparent: true, opacity: .25, roughness: .08, metalness: .1, depthWrite: false });
+    const rim = new THREE.MeshStandardMaterial({ color: T.acc, roughness: .4, emissive: S.theme === 'neon' ? T.acc : 0, emissiveIntensity: .15 });
+    add(new THREE.BoxGeometry(.05, CH.h, CH.s), acr, [-W / 2 + CH.s, CH.h / 2, D / 2 - CH.s / 2]);
+    add(new THREE.BoxGeometry(CH.s, CH.h, .05), acr, [-W / 2 + CH.s / 2, CH.h / 2, D / 2 - CH.s]);
+    add(new THREE.BoxGeometry(.09, .09, CH.s + .05), rim, [-W / 2 + CH.s, CH.h, D / 2 - CH.s / 2]);
+    add(new THREE.BoxGeometry(CH.s + .05, .09, .09), rim, [-W / 2 + CH.s / 2, CH.h, D / 2 - CH.s]);
+    const hole = new THREE.Mesh(new THREE.PlaneGeometry(CH.s - .12, CH.s - .12), new THREE.MeshBasicMaterial({ color: 0x0c0c0c })); hole.rotation.x = -Math.PI / 2; hole.position.set(CH.x + .03, .012, CH.z + .03); cab.add(hole);
     const strip = new THREE.Mesh(new THREE.BoxGeometry(W, .08, .08), new THREE.MeshBasicMaterial({ color: T.light })); strip.position.set(0, H - .05, D / 2 - .1); cab.add(strip);
   }
 
@@ -482,7 +498,15 @@ async function runDisplay() {
   const plane = (pos, euler) => { const b = new CANNON.Body({ mass: 0, shape: new CANNON.Plane() }); b.position.set(...pos); b.quaternion.setFromEuler(...euler); world.addBody(b); };
   plane([0, 0, 0], [-Math.PI / 2, 0, 0]); plane([-W / 2, 0, 0], [0, Math.PI / 2, 0]); plane([W / 2, 0, 0], [0, -Math.PI / 2, 0]);
   plane([0, 0, -D / 2], [0, 0, 0]); plane([0, 0, D / 2], [0, Math.PI, 0]);
-  const pusher = new CANNON.Body({ mass: 1, type: CANNON.Body.KINEMATIC, shape: new CANNON.Sphere(.36) }); pusher.position.set(0, TOP, 0); world.addBody(pusher);
+  const pusher = new CANNON.Body({ mass: 1, type: CANNON.Body.KINEMATIC, shape: new CANNON.Sphere(.34) }); pusher.position.set(0, TOP, 0); world.addBody(pusher);
+  // prize chute in the front-left corner (like a real crane machine)
+  const CH = { s: 1.5, h: 2.4 }; CH.x = -W / 2 + CH.s / 2; CH.z = D / 2 - CH.s / 2;
+  const inChute = (x, z, m = 0) => x < -W / 2 + CH.s + m && z > D / 2 - CH.s - m;
+  const sbox = (hx, hy, hz, x, y, z) => { const b = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(hx, hy, hz)) }); b.position.set(x, y, z); world.addBody(b); };
+  sbox(.04, CH.h / 2, CH.s / 2, -W / 2 + CH.s, CH.h / 2, D / 2 - CH.s / 2);
+  sbox(CH.s / 2, CH.h / 2, .04, -W / 2 + CH.s / 2, CH.h / 2, D / 2 - CH.s);
+  // physical finger tips that push balls around
+  const tipBodies = [0, 1, 2].map(() => { const b = new CANNON.Body({ mass: 1, type: CANNON.Body.KINEMATIC, shape: new CANNON.Sphere(.09) }); b.position.set(0, TOP + 2, 0); world.addBody(b); return b; });
 
   // ball textures (equirectangular 2:1)
   let logoImg = null;
@@ -522,26 +546,36 @@ async function runDisplay() {
         const mat = new THREE.MeshStandardMaterial({ map: ballTex(col, kind === 'lantern' ? 'stripe' : pat), roughness: S.theme === 'gold' ? .5 : .32, metalness: T.metal * (pat === 'solid' && i % 4 === 0 ? 1 : 0) });
         mesh = new THREE.Mesh(kind === 'lantern' ? lantern(r) : new THREE.SphereGeometry(r, 40, 28), mat); mesh.castShadow = mesh.receiveShadow = true;
       }
-      body.position.set((Math.random() - .5) * (W - 1.4), 1 + i * .16, (Math.random() - .5) * (D - 1.4));
+      let px, pz; do { px = (Math.random() - .5) * (W - 1.4); pz = (Math.random() - .5) * (D - 1.4); } while (inChute(px, pz, .75));
+      body.position.set(px, 1 + i * .16, pz);
       body.quaternion.setFromEuler(Math.random() * 6, Math.random() * 6, Math.random() * 6);
       world.addBody(body); itemGroup.add(mesh); items.push({ body, mesh, r });
     }
     for (let i = 0; i < 520; i++) world.step(1 / 60);
+    for (let pass = 0; pass < 3; pass++) { let moved = false;
+      for (const it of items) { const q = it.body.position; if (inChute(q.x, q.z, -.05) || q.y > CH.h + 2.5 && inChute(q.x, q.z, .3)) { q.set(W / 2 - 1 - Math.random() * 2, 4 + Math.random(), (Math.random() - .5) * (D - 1.4)); it.body.velocity.setZero(); moved = true; } }
+      if (!moved) break; for (let i = 0; i < 240; i++) world.step(1 / 60); }
     sync();
   }
   const sync = () => { for (const it of items) { it.mesh.position.copy(it.body.position); it.mesh.quaternion.copy(it.body.quaternion); } };
 
-  // claw
-  const claw = new THREE.Group(); scene.add(claw);
-  const prongs = [];
+  // claw on a cable under a moving carriage (swings like a real one)
+  const PIV = H - .25;
+  const rig = new THREE.Group(); scene.add(rig);
+  const claw = new THREE.Group(); rig.add(claw);
+  const gantry = new THREE.Group(); scene.add(gantry);
+  const prongs = []; let cable, bar, carriage;
   function buildClaw() {
-    claw.clear(); prongs.length = 0;
+    claw.clear(); prongs.length = 0; gantry.clear(); if (cable) rig.remove(cable);
     const T = THEMES[S.theme];
     const metal = new THREE.MeshStandardMaterial({ color: 0xc9ccd2, metalness: .9, roughness: .28 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x5b5f66, metalness: .8, roughness: .35 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x4d5158, metalness: .8, roughness: .35 });
     const accMat = new THREE.MeshStandardMaterial({ color: T.acc, roughness: .45, emissive: S.theme === 'neon' ? T.acc : 0, emissiveIntensity: .12 });
+    cable = new THREE.Mesh(new THREE.CylinderGeometry(.022, .022, 1, 8), metal); cable.castShadow = true; rig.add(cable);
+    bar = new THREE.Mesh(new THREE.BoxGeometry(W, .07, .12), dark); gantry.add(bar);
+    for (const sx of [-1, 1]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(.1, .08, D), dark); rail.position.set(sx * (W / 2 - .05), H - .12, 0); gantry.add(rail); }
+    carriage = new THREE.Mesh(new THREE.BoxGeometry(.42, .16, .34), accMat); gantry.add(carriage);
     const m = (geo, mat, y) => { const o = new THREE.Mesh(geo, mat); o.position.y = y; o.castShadow = true; claw.add(o); return o; };
-    m(new THREE.CylinderGeometry(.035, .035, 8, 10), metal, 4.6);
     m(new THREE.CylinderGeometry(.14, .14, .06, 20), metal, .62);
     for (let i = 0; i < 4; i++) m(new THREE.CylinderGeometry(.13, .13, .12, 20), accMat, .5 - i * .14);
     m(new THREE.CylinderGeometry(.16, .12, .14, 20), dark, -.08);
@@ -553,11 +587,27 @@ async function runDisplay() {
       const joint = new THREE.Mesh(new THREE.SphereGeometry(.07, 12, 10), accMat); joint.position.y = -.62; swing.add(joint);
       const tip = new THREE.Group(); tip.position.y = -.62; swing.add(tip);
       const a2 = new THREE.Mesh(new THREE.BoxGeometry(.06, .55, .08), metal); a2.position.y = -.27; a2.castShadow = true; tip.add(a2);
+      const pad = new THREE.Mesh(new THREE.SphereGeometry(.05, 10, 8), dark); pad.position.y = -.55; tip.add(pad);
       prongs.push({ swing, tip });
     }
   }
-  const OPEN = .72, CLOSED = .12;
+  const OPEN = .72, CLOSED = .1;
   const setOpen = th => { for (const p of prongs) { p.swing.rotation.z = th; p.tip.rotation.z = -th * .9 - .55; } };
+
+  // sounds (Web Audio, no files needed)
+  const AU = { ctx: null };
+  function audioInit() {
+    if (AU.ctx) { if (AU.ctx.state === 'suspended') AU.ctx.resume(); return; }
+    try { const ctx = new (window.AudioContext || window.webkitAudioContext)(); const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      o.type = 'sawtooth'; o.frequency.value = 55; f.type = 'lowpass'; f.frequency.value = 260; g.gain.value = 0; o.connect(f).connect(g).connect(ctx.destination); o.start(); Object.assign(AU, { ctx, o, g }); } catch {}
+  }
+  addEventListener('pointerdown', audioInit); addEventListener('keydown', audioInit);
+  const hum = (lv, hz) => { if (!AU.ctx) return; const t = AU.ctx.currentTime; AU.g.gain.setTargetAtTime(S.sound === false ? 0 : lv, t, .06); AU.o.frequency.setTargetAtTime(hz, t, .08); };
+  function tone(fs, dur = .12, type = 'square', vol = .06) { if (!AU.ctx || S.sound === false) return; const t0 = AU.ctx.currentTime + .01;
+    fs.forEach((f, i) => { const o = AU.ctx.createOscillator(), g = AU.ctx.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(vol, t0 + i * dur); g.gain.exponentialRampToValueAtTime(.0001, t0 + (i + 1) * dur); o.connect(g).connect(AU.ctx.destination); o.start(t0 + i * dur); o.stop(t0 + (i + 1) * dur); }); }
+  function clunk(vol = .5) { if (!AU.ctx || S.sound === false) return; const c = AU.ctx, n = c.sampleRate * .18, b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3); const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = b; f.type = 'lowpass'; f.frequency.value = 900; g.gain.value = vol; s.connect(f).connect(g).connect(c.destination); s.start(); }
 
   async function applyTheme() {
     document.body.classList.toggle('gold', S.theme === 'gold');
@@ -569,7 +619,8 @@ async function runDisplay() {
   }
 
   // game state
-  const G = { phase: 'idle', player: null, prof: null, last: null, dir: { x: 0, z: 0 }, endAt: 0, x: 0, z: 0, y: TOP, open: OPEN, target: 0, t: 0, held: null, willWin: false, slipY: 0, slipped: false };
+  const G = { phase: 'idle', player: null, prof: null, last: null, dir: { x: 0, z: 0 }, endAt: 0, x: CH.x, z: CH.z, vx: 0, vz: 0, y: TOP, open: OPEN, t: 0, press: 0, held: null, won: null, willWin: false, slipY: 0, slipped: false, tick: 0 };
+  const sw = { x: 0, z: 0, vx: 0, vz: 0, pvx: 0, pvz: 0 };
   const conns = new Map();
   let localCtl = null;
   const sendTo = (c, m) => { if (c === 'local') localCtl?.receive(m); else if (c) net?.publish(TOPIC + S.room + '/d/' + c, m); };
@@ -609,6 +660,7 @@ async function runDisplay() {
     else if (m.t === 'grab') { if (src === G.player && G.phase === 'play') beginDrop(); }
   }
   const qrEl = document.getElementById('qr'), ring = document.getElementById('ring'), ringArc = document.getElementById('ringArc'), ringNum = document.getElementById('ringNum');
+  const tagEl = document.getElementById('tag'), tagName = document.getElementById('tagName'), tagAv = document.getElementById('tagAv');
   const pc = document.getElementById('pc'), pcAv = document.getElementById('pcAv'), pcName = document.getElementById('pcName');
   const bannerEl = document.getElementById('banner'); let bannerT;
   const banner = (h, p, ms = 2200) => { bannerEl.querySelector('h2').textContent = h; bannerEl.querySelector('p').textContent = p || ''; bannerEl.classList.add('on'); clearTimeout(bannerT); bannerT = setTimeout(() => bannerEl.classList.remove('on'), ms); };
@@ -621,26 +673,35 @@ async function runDisplay() {
     Object.assign(G, { phase: 'play', player: src, prof, dir: { x: 0, z: 0 }, endAt: performance.now() + S.time * 1000, held: null, slipped: false });
     sendTo(src, { t: 'play', ms: S.time * 1000 }); broadcast();
     pcName.textContent = prof.name; pcAv.textContent = prof.photo ? '' : prof.name.trim().charAt(0).toUpperCase();
-    pcAv.style.backgroundImage = prof.photo ? `url("${prof.photo}")` : ''; pc.classList.add('on');
+    pcAv.style.backgroundImage = prof.photo ? `url("${prof.photo}")` : '';
+    tagName.textContent = prof.name; tagAv.textContent = prof.photo ? '' : prof.name.trim().charAt(0).toUpperCase(); tagAv.style.backgroundImage = prof.photo ? `url("${prof.photo}")` : ''; tagEl.classList.remove('win');
+    G.tick = 0; tone([523, 659, 784], .1);
     qrEl.classList.add('dim'); banner('START!', `${prof.name} เลื่อนที่คีบแล้วกด GRAB`, 1800);
   }
-  function beginDrop() {
-    G.phase = 'drop'; G.dir = { x: 0, z: 0 }; sendTo(G.player, { t: 'grabbing' });
-    let top = 0; for (const it of items) { const p = it.body.position, h = Math.hypot(p.x - G.x, p.z - G.z); if (h < .75) top = Math.max(top, p.y + it.r * .6); }
-    G.target = Math.max(1.05, top + .85);
-  }
-  function decide() {
+  function beginDrop() { G.phase = 'drop'; G.dir = { x: 0, z: 0 }; sendTo(G.player, { t: 'grabbing' }); }
+  const pw = new THREE.Vector3(), hw = new THREE.Vector3(), cw = new THREE.Vector3();
+  function beginClose() {
+    G.phase = 'close'; G.t = 0; clunk(.35);
     let best = null, bd = 1e9;
-    for (const it of items) { const p = it.body.position, h = Math.hypot(p.x - G.x, p.z - G.z); if (h < S.radius && p.y < G.y - .25 && p.y > G.y - 1.9 && h < bd) { bd = h; best = it; } }
+    for (const it of items) { if (it === G.won) continue; const q = it.body.position, h = Math.hypot(q.x - cw.x, q.z - cw.z); if (h < S.radius && q.y < cw.y - .2 && q.y > cw.y - 2.1 && h < bd) { bd = h; best = it; } }
     G.willWin = !!best && stockLeft() > 0 && Math.random() * 100 < S.win;
-    if (best) { G.held = best; best.body.type = CANNON.Body.KINEMATIC; best.body.velocity.setZero(); best.body.angularVelocity.setZero(); G.slipY = G.y + (TOP - G.y) * (.25 + Math.random() * .5); }
+    G.held = null; G.slipped = false;
+    if (best && (G.willWin || Math.random() < .65)) {   // lose-cases: 65% lift then slip, 35% fingers push it away
+      G.held = best; best.body.type = CANNON.Body.KINEMATIC; best.body.velocity.setZero(); best.body.angularVelocity.setZero();
+      G.slipY = G.y + (TOP - G.y) * (.2 + Math.random() * .6);
+    }
   }
-  function release() { const b = G.held.body; b.type = CANNON.Body.DYNAMIC; b.velocity.set(0, -1, 0); b.angularVelocity.set(Math.random() * 4 - 2, 0, Math.random() * 4 - 2); b.wakeUp(); G.held = null; }
-  function finish() {
-    let win = !!G.held && G.willWin, prize = null;
+  function release(drop) {
+    const b = G.held.body; b.type = CANNON.Body.DYNAMIC; b.velocity.set(sw.vx * 2, -.5, -sw.vz * 2); b.angularVelocity.set(Math.random() * 4 - 2, 0, Math.random() * 4 - 2); b.wakeUp();
+    if (drop) { b.collisionResponse = false; G.won = G.held; }
+    G.held = null;
+  }
+  function finish(win) {
+    let prize = null;
     if (win) { prize = pickPrize(); if (!prize) win = false; }
-    G.phase = 'result'; G.t = win ? 5 : 2.8;
+    G.phase = 'result'; G.t = win ? 4.5 : 2.6;
     if (win) {
+      tagEl.classList.add('win'); tone([523, 659, 784, 1047, 784, 1047], .13, 'square', .07);
       prize.qty = Math.max(0, (prize.qty | 0) - 1);
       const rec = { name: G.prof.name, prize: prize.name, code: rid().toUpperCase(), at: Date.now() };
       winners.unshift(rec); save(); renderHud();
@@ -648,12 +709,15 @@ async function runDisplay() {
       banner('ยินดีด้วย!', `${G.prof.name} ได้รับ ${prize.name}`, 4600);
       confetti(document.getElementById('conf'), S.theme === 'gold' ? ['#f3d27a', '#fff', '#d8dee6', '#e7b9a5'] : ['#c6f432', '#ff3fd0', '#1f5bff', '#ffd21f', '#fff']);
     } else {
+      tone([392, 330, 262], .18, 'triangle', .07);
       const empty = stockLeft() === 0;
       sendTo(G.player, { t: 'result', win: false, empty });
-      banner('เสียดาย!', empty ? 'ของรางวัลหมดแล้ว' : G.slipped ? 'ลูกบอลหลุดไปนิดเดียว ลองใหม่อีกครั้ง' : 'คีบไม่โดน ลองใหม่อีกครั้งนะ', 2600);
+      banner('เสียดาย!', empty ? 'ของรางวัลหมดแล้ว' : G.slipped ? 'ลูกบอลหลุดไปนิดเดียว ลองใหม่อีกครั้ง' : 'คีบไม่ติด ลองใหม่อีกครั้งนะ', 2600);
     }
   }
-  function toIdle() { if (G.held) release(); G.last = G.player; G.phase = 'idle'; G.player = null; pc.classList.remove('on'); qrEl.classList.remove('dim'); if (Q.length) { offerUntil = Date.now() + 20000; renderQueue(); } broadcast(G.last); }
+  function toIdle() { if (G.held) release();
+    if (G.won) { const it = G.won, b = it.body; let px, pz; do { px = (Math.random() - .5) * (W - 1.6); pz = (Math.random() - .5) * (D - 1.4); } while (inChute(px, pz, .8)); b.position.set(px, H - 1.2, pz); b.velocity.setZero(); b.type = CANNON.Body.DYNAMIC; b.collisionResponse = true; it.mesh.visible = true; b.wakeUp(); G.won = null; }
+    G.last = G.player; G.phase = 'idle'; G.player = null; pc.classList.remove('on'); qrEl.classList.remove('dim'); if (Q.length) { offerUntil = Date.now() + 20000; renderQueue(); } broadcast(G.last); }
 
   function resize() {
     const w = stageEl.clientWidth, h = stageEl.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h;
@@ -664,33 +728,97 @@ async function runDisplay() {
   addEventListener('resize', resize);
 
   const tmp = new THREE.Vector3(); let last = performance.now(), building = false;
+  const approach = (v, t, a) => v + THREE.MathUtils.clamp(t - v, -a, a);
+  const tw = new THREE.Vector3();
+  function moveCarriage(tx, tz, speed, dt) {   // motor with acceleration ramp
+    const dx = tx - G.x, dz = tz - G.z, d = Math.hypot(dx, dz);
+    const sp = Math.min(speed, d * 3), ux = d > 1e-4 ? dx / d : 0, uz = d > 1e-4 ? dz / d : 0;
+    G.vx = approach(G.vx, ux * sp, 7 * dt); G.vz = approach(G.vz, uz * sp, 7 * dt);
+    G.x += G.vx * dt; G.z += G.vz * dt; return d;
+  }
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(.05, Math.max(.001, (now - last) / 1000)); last = now;
     if (building) return;
-    const lim = { x: W / 2 - .75, z: D / 2 - .75 };
-    if (G.phase === 'idle') { G.x += (0 - G.x) * dt * 1.5; G.z += (0 - G.z) * dt * 1.5; G.y += (TOP - G.y) * dt * 3; G.open += (OPEN - G.open) * dt * 4; }
-    else if (G.phase === 'play') {
+    const lim = { x: W / 2 - .7, z: D / 2 - .7 };
+    let humLv = 0, humHz = 55;
+    if (G.phase === 'idle' || G.phase === 'result') {
+      moveCarriage(CH.x, CH.z, 1.8, dt); G.y += (TOP - G.y) * Math.min(1, dt * 3);
+      if (!G.held) G.open += (OPEN - G.open) * Math.min(1, dt * 3);
+      if (Math.hypot(G.vx, G.vz) > .05) { humLv = .03; humHz = 60; }
+      if (G.phase === 'result') { G.t -= dt; if (G.t <= 0) toIdle(); }
+    } else if (G.phase === 'play') {
       const k = (G.dir.x && G.dir.z) ? .7071 : 1;
-      G.x = THREE.MathUtils.clamp(G.x + G.dir.x * 2.6 * k * dt, -lim.x, lim.x); G.z = THREE.MathUtils.clamp(G.z + G.dir.z * 2.6 * k * dt, -lim.z, lim.z);
-      G.open += (OPEN - G.open) * dt * 6;
-      if (now >= G.endAt) beginDrop();
-    } else if (G.phase === 'drop') { G.y -= 2.6 * dt; if (G.y <= G.target) { G.y = G.target; G.phase = 'close'; G.t = 0; } }
-    else if (G.phase === 'close') { G.t += dt; G.open = THREE.MathUtils.lerp(OPEN, CLOSED, Math.min(1, G.t / .55)); if (G.t >= .55) { decide(); G.phase = 'pause'; G.t = 0; } }
-    else if (G.phase === 'pause') { G.t += dt; if (G.t > .35) G.phase = 'lift'; }
-    else if (G.phase === 'lift') { G.y += 1.7 * dt; if (G.held && !G.willWin && G.y >= G.slipY) { release(); G.slipped = true; G.open = .4; } if (G.y >= TOP) { G.y = TOP; finish(); } }
-    else if (G.phase === 'result') { G.t -= dt; if (G.t <= 0) toIdle(); if (!G.held) G.open += (OPEN - G.open) * dt * 3; }
+      G.vx = approach(G.vx, G.dir.x * 2.4 * k, 7 * dt); G.vz = approach(G.vz, G.dir.z * 2.4 * k, 7 * dt);
+      G.x += G.vx * dt; G.z += G.vz * dt;
+      if (Math.abs(G.x) > lim.x) { G.x = Math.sign(G.x) * lim.x; G.vx = 0; }
+      if (Math.abs(G.z) > lim.z) { G.z = Math.sign(G.z) * lim.z; G.vz = 0; }
+      G.open += (OPEN - G.open) * Math.min(1, dt * 6);
+      if (Math.hypot(G.vx, G.vz) > .05) { humLv = .05; humHz = 62; }
+      const rem = G.endAt - now, sec = Math.ceil(rem / 1000);
+      if (sec <= 5 && sec > 0 && sec !== G.tick) { G.tick = sec; tone([880], .06, 'square', .05); }
+      if (rem <= 0) beginDrop();
+    } else if (G.phase === 'drop') {
+      G.vx = approach(G.vx, 0, 7 * dt); G.vz = approach(G.vz, 0, 7 * dt); G.x += G.vx * dt; G.z += G.vz * dt;
+      G.y -= 2.3 * dt; humLv = .06; humHz = 78;
+      let touch = G.y - 1.25 <= .1 || (inChute(cw.x, cw.z, .25) && G.y - 1.2 <= CH.h + .05);
+      if (!touch) for (const it of items) { if (it === G.won) continue; const q = it.body.position; if ((q.x - pw.x) ** 2 + (q.y - pw.y) ** 2 + (q.z - pw.z) ** 2 < (it.r + .38) ** 2) { touch = true; break; } }
+      if (touch) { G.phase = 'press'; G.press = .14; }
+    } else if (G.phase === 'press') {
+      const d = Math.min(G.press, .9 * dt); G.y = Math.max(1.3, G.y - d); G.press -= d; humLv = .04; humHz = 70; if (G.press <= 0) beginClose();
+    } else if (G.phase === 'close') {
+      G.t += dt; G.open = THREE.MathUtils.lerp(OPEN, CLOSED, Math.min(1, G.t / .6)); if (G.t >= .6) { G.phase = 'pause'; G.t = 0; }
+    } else if (G.phase === 'pause') { G.t += dt; if (G.t > .45) G.phase = 'lift'; }
+    else if (G.phase === 'lift') {
+      G.y += 1.5 * dt; humLv = .06; humHz = 50;
+      if (G.held && !G.willWin && G.y >= G.slipY) { release(); G.slipped = true; G.open = .34; clunk(.2); tone([300], .08, 'triangle', .05); }
+      if (G.y >= TOP) { G.y = TOP; if (G.held && G.willWin) { G.phase = 'carry'; G.t = 0; } else finish(false); }
+    } else if (G.phase === 'carry') {
+      humLv = .05; humHz = 60;
+      const d = moveCarriage(CH.x, CH.z, 2, dt); G.t += dt;
+      if (d < .03 && Math.hypot(G.vx, G.vz) < .05 && (Math.abs(sw.x) + Math.abs(sw.z) < .05 || G.t > 4)) { G.phase = 'release'; G.t = 0; }
+    } else if (G.phase === 'release') {
+      G.t += dt; G.open = THREE.MathUtils.lerp(CLOSED, OPEN, Math.min(1, G.t / .35));
+      if (G.t > .12 && G.held) { release(true); clunk(.3); }
+      if (G.t > 1.1) finish(true);
+    }
 
-    pusher.velocity.set((G.x - pusher.position.x) / dt, (G.y - .95 - pusher.position.y) / dt, (G.z - pusher.position.z) / dt);
-    if (G.held) { const b = G.held.body; b.velocity.set((G.x - b.position.x) / dt, (G.y - 1.02 - b.position.y) / dt, (G.z - b.position.z) / dt); b.angularVelocity.setZero(); }
+    // pendulum sway from carriage acceleration
+    const ax = (G.vx - sw.pvx) / dt, az = (G.vz - sw.pvz) / dt; sw.pvx = G.vx; sw.pvz = G.vz;
+    const Lp = Math.max(1, PIV - G.y), w2 = 9.8 / Lp, damp = G.phase === 'close' || G.phase === 'press' || G.phase === 'pause' ? 6 : 1.3;
+    sw.vx += (-w2 * sw.x - damp * sw.vx - THREE.MathUtils.clamp(ax, -25, 25) / Lp) * dt; sw.x = THREE.MathUtils.clamp(sw.x + sw.vx * dt, -.2, .2);
+    sw.vz += (-w2 * sw.z - damp * sw.vz - THREE.MathUtils.clamp(az, -25, 25) / Lp) * dt; sw.z = THREE.MathUtils.clamp(sw.z + sw.vz * dt, -.2, .2);
+
+    // pose the rig
+    const L = PIV - G.y;
+    rig.position.set(G.x, PIV, G.z); rig.rotation.set(-sw.z, 0, sw.x);
+    claw.position.set(0, -L, 0); cable.scale.y = Math.max(.01, L - .62); cable.position.y = -(L - .62) / 2;
+    bar.position.set(0, H - .12, G.z); carriage.position.set(G.x, H - .17, G.z);
+    setOpen(G.open); scene.updateMatrixWorld();
+    claw.getWorldPosition(cw); claw.localToWorld(pw.set(0, -.95, 0)); claw.localToWorld(hw.set(0, -1.02, 0));
+
+    // kinematic bodies follow the claw
+    const kin = (b, x, y, z) => b.velocity.set((x - b.position.x) / dt, (y - b.position.y) / dt, (z - b.position.z) / dt);
+    kin(pusher, pw.x, pw.y, pw.z);
+    prongs.forEach((p, i) => { p.tip.localToWorld(tw.set(0, -.55, 0)); kin(tipBodies[i], tw.x, tw.y, tw.z); });
+    if (G.held) { const b = G.held.body, f = Math.min(1, dt * (G.phase === 'close' ? 5 : 12));
+      kin(b, b.position.x + (hw.x - b.position.x) * f, b.position.y + (hw.y - b.position.y) * f, b.position.z + (hw.z - b.position.z) * f); b.angularVelocity.set(sw.vz * 2, 0, -sw.vx * 2); }
     world.step(1 / 60, dt, 4); sync();
+    if ((G.rc = (G.rc || 0) + dt) > .5) { G.rc = 0;   // a ball that tumbles into the chute goes back on the pile
+      for (const it of items) { if (it === G.held || it === G.won) continue; const q = it.body.position; if (q.y < CH.h && inChute(q.x, q.z, -.08)) { let px, pz; do { px = (Math.random() - .5) * (W - 1.6); pz = (Math.random() - .5) * (D - 1.4); } while (inChute(px, pz, .8)); q.set(px, H - 1.2, pz); it.body.velocity.setZero(); } } }
+    if (G.won && G.won.body.position.y < -1.2) { const b = G.won.body; b.type = CANNON.Body.KINEMATIC; b.velocity.setZero(); b.position.set(0, -5, 0); G.won.mesh.visible = false; }
+    hum(humLv, humHz);
 
-    claw.position.set(G.x, G.y, G.z); setOpen(G.open);
+    // timer ring + player name tag follow the claw
     if (G.phase === 'play') {
-      const rem = Math.max(0, G.endAt - now); tmp.set(G.x + .75, G.y + .25, G.z).project(camera);
+      const rem = Math.max(0, G.endAt - now); tmp.copy(cw).add(tw.set(.75, .25, 0)).project(camera);
       ring.style.display = 'block'; ring.style.transform = `translate(${(tmp.x + 1) / 2 * innerWidth}px,${(1 - tmp.y) / 2 * innerHeight}px)`;
       ringNum.textContent = Math.ceil(rem / 1000); ringArc.setAttribute('stroke-dashoffset', 169.6 * (1 - rem / (S.time * 1000)));
     } else ring.style.display = 'none';
+    if (G.player && G.phase !== 'idle') {
+      tmp.copy(cw); tmp.y += .95; tmp.project(camera);
+      tagEl.style.display = 'flex'; tagEl.style.transform = `translate(${(tmp.x + 1) / 2 * innerWidth}px,${(1 - tmp.y) / 2 * innerHeight - 10}px) translate(-50%,-100%)`;
+    } else tagEl.style.display = 'none';
     renderer.render(scene, camera);
   }
 
@@ -775,9 +903,10 @@ async function runDisplay() {
   const openSet = () => {
     draft = { prizes: S.prizes.map(p => ({ ...p })), boxes: JSON.parse(JSON.stringify(S.boxes)), sel: S.activeBox };
     form.diff.value = S.diff; form.win.value = S.win; wrv.textContent = S.win; form.radius.value = S.radius; rdv.textContent = (+S.radius).toFixed(2);
-    form.time.value = S.time; form.base.value = S.base; form.qrPos.value = S.qrPos; form.qrSize.value = S.qrSize;
+    form.time.value = S.time; form.sound.checked = S.sound !== false; form.base.value = S.base; form.qrPos.value = S.qrPos; form.qrSize.value = S.qrSize;
     renderPrizes(); renderWinners(); writeLook(); modal.classList.add('on');
   };
+  document.getElementById('timePre').onclick = e => { if (e.target.dataset.t) form.time.value = e.target.dataset.t; };
   boxSel.onchange = () => { readLook(); draft.sel = boxSel.value; writeLook(); };
   boxName.oninput = () => { cur().name = boxName.value; const o = boxSel.selectedOptions[0]; if (o) o.textContent = boxName.value || 'ไม่มีชื่อ'; };
   document.getElementById('boxNew').onclick = () => { readLook(); const b = newBox('กล่อง ' + (draft.boxes.length + 1)); draft.boxes.push(b); draft.sel = b.id; writeLook(); boxName.focus(); boxName.select(); };
@@ -807,7 +936,7 @@ async function runDisplay() {
   form.onsubmit = async e => {
     e.preventDefault(); readPrizes(); readLook();
     const look = lookKey(), bs = S.base;
-    Object.assign(S, { diff: form.diff.value, win: +form.win.value, radius: +form.radius.value, time: Math.min(90, Math.max(10, +form.time.value || 30)),
+    Object.assign(S, { diff: form.diff.value, win: +form.win.value, radius: +form.radius.value, time: Math.min(180, Math.max(5, +form.time.value || 30)), sound: form.sound.checked,
       base: form.base.value.trim(), prizes: draft.prizes, boxes: draft.boxes, qrPos: form.qrPos.value, qrSize: form.qrSize.value });
     useBox(cur());
     if (!save()) { banner('บันทึกไม่สำเร็จ', 'พื้นที่เก็บข้อมูลเต็ม ลองลบกล่องหรือใช้รูปที่เล็กลง', 4000); return; }
