@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Lucky Grab</title>
+<meta name="claude:search" content="Lucky Grab is a 3D claw machine lucky-draw game for events. A big screen shows a concrete display box full of colorful balls and a robotic claw; customers scan a QR code, enter their name and photo, and use their phone as a controller with a D-pad and a Grab button. Admins set prizes, stock, difficulty and ball patterns; winners see their prize and a claim code on their phone. It works like an arcade crane game or UFO catcher.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/oswald@5.0.17/700.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/prompt@5.0.13/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/prompt@5.0.13/600.css">
+<style>
+/* VOICE: event-booth playful, premium toy feel
+   IDEA: a real claw-machine cabinet set into a concrete wall
+   PICTURE: the 3D cabinet fills the whole screen; the phone is a clay-like gamepad
+   COLOUR and TYPE: theme "neon" (lime, pink, blue) or "gold" (champagne, silver); Oswald for the logo, Prompt for Thai
+   LAYOUT: display = full-bleed scene + QR card + player card; controller = landscape pad, D-pad left, Grab right */
+:root{--acc:#b8f23a;--acc2:#7fc41a;--cbg:#f4f1ec;--cink:#3b3a37}
+.gold{--acc:#e9c9a8;--acc2:#c9a07b;--cbg:#f2d3d3;--cink:#4a3c35}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#1b1b1b;font-family:Prompt,system-ui,sans-serif;color:#fff;user-select:none;-webkit-user-select:none}
+button{font:inherit;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;width:100%;height:100%}
+.qr{position:fixed;left:50%;bottom:6%;transform:translateX(-50%);text-align:center;transition:opacity .5s;pointer-events:none;width:min(92vw,640px)}
+.qr .code{display:inline-block;background:#fff;padding:8px;border-radius:6px;width:clamp(96px,15vmin,190px);aspect-ratio:1;pointer-events:auto;color:#333;font-size:12px;line-height:1.3}
+.qr .code svg{width:100%;height:100%;display:block}
+.qr .code.msg{width:auto;max-width:300px;aspect-ratio:auto;display:inline-flex;align-items:center;justify-content:center;padding:10px}
+.qr p{margin:.5em 0 0;font-weight:600;font-size:clamp(14px,2.3vmin,26px);line-height:1.25;text-shadow:0 2px 10px rgba(0,0,0,.35)}
+.qr h1{margin:.1em 0 0;font:700 clamp(40px,8vmin,110px)/1 Oswald,Impact,sans-serif;letter-spacing:.01em;text-shadow:0 4px 18px rgba(0,0,0,.3)}
+.qr.dim{opacity:.15}
+.qr.corner{left:auto;transform:none;width:auto;max-width:min(300px,42vw);background:rgba(15,15,15,.55);backdrop-filter:blur(8px);padding:12px 16px;border-radius:18px}
+.qr.corner p{font-size:clamp(12px,1.7vmin,17px)}.qr.corner h1{font-size:clamp(22px,3.4vmin,40px)}.qr.corner.dim{opacity:.6}
+.qr.tl{top:56px;left:14px;bottom:auto}.qr.tr{top:14px;right:14px;bottom:auto}.qr.bl{bottom:14px;left:14px}.qr.br{bottom:72px;right:14px}
+.qr.s .code{width:clamp(80px,11vmin,130px)}.qr.l .code{width:clamp(140px,24vmin,300px)}
+.qr-tr .wins{right:auto;left:14px;top:52px;justify-items:start}.qr-bl .stat{}
+.pimg.wide{width:128px;height:72px}
+.ring{position:fixed;left:0;top:0;width:64px;height:64px;margin:-32px 0 0 -32px;display:none;pointer-events:none}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring b{position:absolute;inset:0;display:grid;place-items:center;font:700 24px Oswald,sans-serif;color:var(--acc);text-shadow:0 0 6px rgba(0,0,0,.25)}
+.pc{position:fixed;left:50%;top:clamp(70px,14vh,150px);transform:translate(-50%,-20px);opacity:0;transition:.4s;display:flex;align-items:center;gap:14px;background:rgba(20,20,20,.55);backdrop-filter:blur(8px);padding:8px 22px 8px 8px;border-radius:999px;pointer-events:none;max-width:90vw}
+.pc.on{opacity:1;transform:translate(-50%,0)}
+.pc .av{width:clamp(44px,7vmin,76px);aspect-ratio:1;border-radius:50%;background:var(--acc) center/cover;display:grid;place-items:center;font:700 clamp(20px,3.4vmin,34px) Prompt;color:#333;flex:none;border:3px solid #fff}
+.pc small{display:block;opacity:.7;font-size:clamp(12px,1.8vmin,18px)}
+.pc b{font-size:clamp(18px,3.4vmin,38px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.banner{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%) scale(.7);opacity:0;transition:.35s cubic-bezier(.2,1.6,.4,1);text-align:center;pointer-events:none;width:92vw}
+.banner.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.banner h2{margin:0;font:700 clamp(44px,10vmin,130px)/1.05 Oswald,Prompt,sans-serif;color:#fff;text-shadow:0 6px 30px rgba(0,0,0,.45)}
+.banner p{margin:.3em 0 0;font-size:clamp(16px,3.4vmin,36px);font-weight:600;text-shadow:0 2px 12px rgba(0,0,0,.5)}
+#conf{position:fixed;inset:0;pointer-events:none;width:100%;height:100%}
+.tools{position:fixed;right:14px;bottom:14px;display:flex;gap:8px;z-index:5;transition:opacity .3s}
+.tools.hide{opacity:0;pointer-events:none}
+.tools button{background:rgba(20,20,20,.55);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:10px 16px;min-height:44px;backdrop-filter:blur(6px);font-size:15px}
+.tools button:hover{background:rgba(20,20,20,.8)}
+.stat{position:fixed;left:14px;top:12px;display:flex;gap:8px;flex-wrap:wrap;z-index:5;font-size:14px}
+.stat span{background:rgba(0,0,0,.4);padding:6px 12px;border-radius:999px}
+.wins{position:fixed;right:14px;top:12px;display:grid;gap:6px;justify-items:end;z-index:5;font-size:14px;max-width:40vw}
+.wins div{background:rgba(0,0,0,.4);padding:5px 12px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;animation:fin .5s}
+@keyframes fin{from{opacity:0;transform:translateX(20px)}}
+.local{position:fixed;right:14px;bottom:70px;width:min(460px,92vw);height:min(250px,50vh);border-radius:22px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.5);display:none;z-index:6}
+.local.on{display:block}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;place-items:center;z-index:9}
+.modal.on{display:grid}
+.modal form{background:#fff;color:#222;border-radius:18px;padding:22px;width:min(560px,94vw);max-height:92vh;overflow:auto;display:grid;gap:14px;user-select:text}
+.modal h3{margin:0;font-size:22px}
+.modal fieldset{border:1px solid #e3e3e3;border-radius:14px;padding:12px 14px;display:grid;gap:10px;margin:0}
+.modal legend{font-weight:600;padding:0 6px}
+.modal label{display:grid;gap:4px;font-size:14px}
+.modal input,.modal select{font:inherit;font-size:16px;padding:8px 10px;border:1px solid #ccc;border-radius:10px;min-width:0}
+.modal .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;align-items:center}
+.modal button{border:0;border-radius:10px;padding:8px 14px;min-height:44px;background:#eee}
+.modal .pri{background:#222;color:#fff}
+.modal small{color:#666;line-height:1.45}
+.pr{display:grid;grid-template-columns:52px minmax(0,1fr) 84px 44px;gap:8px;align-items:center}
+.pimg{width:52px;height:52px;border-radius:10px;background:#f1f1f1 center/cover;display:grid!important;place-items:center;font-size:11px!important;color:#888;cursor:pointer;border:1px dashed #bbb}
+.pr .pdel{padding:0;background:#fbe4e4;color:#b33}
+.cols{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.cols input[type=color]{width:44px;height:44px;padding:2px}
+.cols button{padding:0;width:44px}
+.wl{max-height:180px;overflow:auto;font-size:14px;display:grid;gap:4px}
+.wl div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #f0f0f0;padding:4px 0}
+.wl span{color:#777;white-space:nowrap}
+.chk{display:flex!important;align-items:center;gap:8px}
+.chk input{width:20px;height:20px}
+</style>
+<div id="display" hidden>
+  <div id="stage"></div>
+  <div class="ring" id="ring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="5"/><circle id="ringArc" cx="32" cy="32" r="27" fill="none" stroke="#b8f23a" stroke-width="5" stroke-linecap="round" stroke-dasharray="169.6" stroke-dashoffset="0"/></svg><b id="ringNum">30</b></div>
+  <div class="qr" id="qr"><div class="code msg" id="qrCode">กำลังเตรียม QR…</div><p>สแกนเพื่อร่วมเล่น Lucky Grab<br>ลุ้นคีบของรางวัลพิเศษ!</p><h1>LUCKY GRAB</h1></div>
+  <div class="pc" id="pc"><div class="av" id="pcAv"></div><div><small>กำลังเล่น</small><b id="pcName"></b></div></div>
+  <div class="banner" id="banner"><h2></h2><p></p></div>
+  <canvas id="conf"></canvas>
+  <div class="stat"><span id="stat">ผู้เล่นที่เชื่อมต่อ: 0</span><span id="stock">รางวัลคงเหลือ: -</span></div>
+  <div class="wins" id="wins"></div>
+  <div class="local" id="local"></div>
+  <div class="tools" id="tools"><button id="btnLocal">🎮 เล่นบนจอนี้</button><button id="btnFull" title="เต็มจอ">⛶</button><button id="btnSet">⚙ แอดมิน</button></div>
+  <div class="modal" id="modal"><form id="setForm" autocomplete="off">
+    <h3>ตั้งค่าแอดมิน</h3>
+    <fieldset><legend>📦 กล่อง</legend>
+      <div class="row" style="justify-content:flex-start"><select id="boxSel" style="flex:1 1 160px" aria-label="กล่องที่ใช้"></select><button type="button" id="boxNew">+ สร้างกล่องใหม่</button><button type="button" id="boxDup">คัดลอก</button><button type="button" id="boxDel">ลบ</button></div>
+      <label>ชื่อกล่อง<input id="boxName" maxlength="30"></label>
+      <label>ข้อความบนผนังกล่อง (เว้นว่างได้)<input name="title" maxlength="24" placeholder="LUCKY GRAB"></label>
+      <label>พื้นหลังกล่อง<select name="bgType"><option value="concrete">ผนังคอนกรีต (ตามสไตล์ตู้)</option><option value="color">สีพื้น</option><option value="image">รูปภาพของคุณ</option></select></label>
+      <div class="row" id="bgColorRow" style="justify-content:flex-start"><input type="color" name="bgColor" style="width:56px;height:44px;padding:2px"><small>เลือกสีพื้นหลังกล่อง</small></div>
+      <div class="row" id="bgImgRow" style="justify-content:flex-start"><label class="pimg wide" id="bgBox">อัปโหลดรูป<input type="file" accept="image/*" hidden id="bgIn"></label><small>ใช้รูปแนวนอนจะสวยที่สุด เช่น โปสเตอร์งาน ฉากแบรนด์</small></div>
+      <small>กล่องที่เลือกไว้ตอนกด “บันทึก” จะขึ้นบนจอ ส่วนลายลูกบอลด้านล่างเป็นของกล่องนี้</small>
+    </fieldset>
+    <fieldset><legend>🔳 QR Code</legend>
+      <label>ตำแหน่งบนจอ<select name="qrPos"><option value="center">กลางล่าง (ใหญ่)</option><option value="tl">มุมซ้ายบน</option><option value="tr">มุมขวาบน</option><option value="bl">มุมซ้ายล่าง</option><option value="br">มุมขวาล่าง</option></select></label>
+      <label>ขนาด<select name="qrSize"><option value="s">เล็ก</option><option value="m">กลาง</option><option value="l">ใหญ่</option></select></label>
+    </fieldset>
+    <fieldset><legend>🎁 ของรางวัล</legend>
+      <div id="prizeList" style="display:grid;gap:8px"></div>
+      <div class="row" style="justify-content:space-between"><small>รูป · ชื่อรางวัล · จำนวนคงเหลือ</small><button type="button" id="addPrize">+ เพิ่มรางวัล</button></div>
+      <small>เมื่อคีบได้ ระบบจะสุ่มรางวัลตามจำนวนที่เหลือ (รางวัลที่มีน้อยจะออกยากกว่า) ถ้ารางวัลหมดทุกชิ้น เกมจะคีบไม่ได้รางวัล</small>
+    </fieldset>
+    <fieldset><legend>🎯 ความยาก</legend>
+      <label>ระดับ<select name="diff"><option value="easy">ง่าย — ได้รางวัลบ่อย</option><option value="normal">ปกติ</option><option value="hard">ยาก — ได้รางวัลน้อย</option><option value="custom">กำหนดเอง</option></select></label>
+      <label><span>โอกาสได้รางวัลเมื่อคีบโดนลูกบอล: <b id="wrv"></b>%</span><input type="range" name="win" min="0" max="100" step="5"></label>
+      <label><span>ระยะที่ถือว่าคีบโดน (ยิ่งน้อยยิ่งยาก): <b id="rdv"></b></span><input type="range" name="radius" min="0.5" max="1.1" step="0.05"></label>
+      <label>เวลาเล่นต่อรอบ (วินาที)<input type="number" name="time" min="10" max="90"></label>
+    </fieldset>
+    <fieldset><legend>🎨 ลูกบอลของกล่องนี้</legend>
+      <label>สไตล์ตู้<select name="theme"><option value="neon">Neon — ตู้สว่าง สีสด</option><option value="gold">Gold — โทนทอง/เงินหรูหรา</option></select></label>
+      <label>ลายลูกบอล<select name="pattern"><option value="mix">ผสมทุกลาย</option><option value="solid">สีพื้น</option><option value="stripe">ลายทาง</option><option value="dot">ลายจุด</option><option value="star">ลายดาว</option><option value="logo">โลโก้แบรนด์</option></select></label>
+      <div><small>สีลูกบอล</small><div class="cols" id="cols"></div></div>
+      <div class="row" style="justify-content:flex-start"><label class="pimg" id="logoBox" title="อัปโหลดโลโก้">โลโก้<input type="file" accept="image/*" hidden id="logoIn"></label><button type="button" id="logoDel">ลบโลโก้</button><small>โลโก้จะพิมพ์บนลูกบอล (ใช้กับลาย “โลโก้” และ “ผสม”)</small></div>
+      <label class="chk"><input type="checkbox" name="shapes"> มีลูกทรงโคมและทรงฟองรวมอยู่ด้วย</label>
+    </fieldset>
+    <fieldset><legend>🏆 ผู้ได้รางวัล</legend>
+      <div class="wl" id="winList"></div>
+      <div class="row"><button type="button" id="copyWin">คัดลอกรายชื่อ</button><button type="button" id="clearWin">ล้างรายชื่อ</button></div>
+    </fieldset>
+    <fieldset><legend>📱 การเชื่อมต่อ</legend>
+      <label>ลิงก์หน้านี้สำหรับ QR (ถ้าโฮสต์เอง)<input name="base" placeholder="https://your-site.com/lucky-grab/"></label>
+      <small>ปุ่มลัด: ลูกศร/WASD เลื่อนที่คีบ · Space เริ่ม/คีบ · H ซ่อนปุ่มบนจอ</small>
+      <div class="row" style="justify-content:flex-start"><button type="button" id="newRoom">สุ่มห้องใหม่ (QR ใหม่)</button></div>
+    </fieldset>
+    <div class="row"><button type="button" id="closeSet">ยกเลิก</button><button class="pri">บันทึก</button></div>
+  </form></div>
+</div>
+
+<style>
+.ctl{position:absolute;inset:0;container-type:size;background:var(--cbg);color:var(--cink);overflow:hidden;display:flex;flex-direction:column;font-family:Prompt,system-ui,sans-serif}
+#controller{position:fixed;inset:0}
+.ctl-top{text-align:center;padding:2.2cqmin 0 0}
+.ctl-top .brand{font:700 3.2cqmin Oswald,sans-serif;opacity:.45;letter-spacing:.04em}
+.local .ctl-top .brand{font-size:11px}
+.ctl-top .timer{display:block;font:700 clamp(16px,5cqmin,34px) Oswald,sans-serif;opacity:.55;margin-top:.3cqmin}
+.ctl-top .tip{font-size:clamp(11px,2.6cqmin,15px);opacity:.6}
+.ctl-top .who{border:0;background:none;color:inherit;opacity:.6;font-size:clamp(11px,2.6cqmin,14px);text-decoration:underline;padding:4px}
+.ctl:not([data-s=start]) .who{display:none}
+.ctl-main{flex:1;display:flex;align-items:center;justify-content:space-around;perspective:500px;padding:0 4%}
+.pw{display:grid;justify-items:center;gap:1.6cqmin}
+.lbl{font-size:clamp(11px,2.6cqmin,15px);opacity:.55;text-align:center}
+.dpad{width:min(34cqw,46cqh);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 50% 45%,rgba(255,255,255,.7),rgba(0,0,0,.05) 70%);box-shadow:inset 0 3px 10px rgba(0,0,0,.08);display:grid;place-items:center;touch-action:none;position:relative}
+.dpi{width:78%;height:78%;position:relative;transition:transform .08s;transform-style:preserve-3d}
+.dpi i{position:absolute;background:linear-gradient(160deg,color-mix(in srgb,var(--acc) 70%,#fff),var(--acc) 45%,var(--acc2));border-radius:18%;box-shadow:0 6px 0 var(--acc2),0 12px 18px rgba(0,0,0,.22)}
+.dpi i:nth-child(1){left:34%;width:32%;top:0;height:100%}
+.dpi i:nth-child(2){top:34%;height:32%;left:0;width:100%}
+.dpi span{position:absolute;width:0;height:0;border:5px solid transparent;opacity:.5}
+.dpi .u{left:50%;top:7%;margin-left:-5px;border-bottom-color:var(--cink)}
+.dpi .d{left:50%;bottom:7%;margin-left:-5px;border-top-color:var(--cink)}
+.dpi .l{top:50%;left:7%;margin-top:-5px;border-right-color:var(--cink)}
+.dpi .r{top:50%;right:7%;margin-top:-5px;border-left-color:var(--cink)}
+.grab{width:min(24cqw,32cqh);aspect-ratio:1;border:0;border-radius:28%;transform:rotate(45deg);background:linear-gradient(135deg,color-mix(in srgb,var(--acc) 65%,#fff),var(--acc) 50%,var(--acc2));box-shadow:0 8px 0 var(--acc2),0 16px 24px rgba(0,0,0,.25);display:grid;place-items:center;transition:transform .08s,box-shadow .08s;touch-action:none}
+.grab b{transform:rotate(-45deg);font:700 clamp(14px,4.5cqmin,26px) Oswald,sans-serif;color:var(--cink);opacity:.55;letter-spacing:.06em}
+.grab.down{transform:rotate(45deg) translate(3px,3px);box-shadow:0 2px 0 var(--acc2),0 4px 10px rgba(0,0,0,.25)}
+.startb{position:absolute;left:50%;bottom:6%;transform:translateX(-50%);border:0;border-radius:999px;padding:12px 44px;min-height:44px;background:var(--cink);color:#fff;font-weight:600;font-size:clamp(15px,3.6cqmin,20px);box-shadow:0 8px 20px rgba(0,0,0,.2);display:none}
+.ctl[data-s=start] .startb{display:block}
+.ctl:not([data-s=start]) .lbl{visibility:hidden}
+.ov{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px}
+.ow{background:rgba(18,18,18,.86);color:#fff}
+.ctl[data-s=wait] .ow,.ctl[data-s=grabbing] .ow,.ctl[data-s=connecting] .ow,.ctl[data-s=error] .ow{display:flex}
+.ow svg{width:min(70px,16cqmin);animation:sway 1.6s ease-in-out infinite alternate;transform-origin:50% 0}
+@keyframes sway{from{transform:rotate(-8deg)}to{transform:rotate(8deg)}}
+.ow p{margin:12px 0 0;font-size:clamp(14px,3.4cqmin,20px);line-height:1.5;font-weight:600}
+.oj{background:var(--cbg);gap:2.4cqmin}
+.ctl[data-s=join] .oj{display:flex}
+.oj small{font:700 clamp(13px,3cqmin,18px) Oswald,sans-serif;opacity:.5;letter-spacing:.04em}
+.oj h3{margin:0;font-size:clamp(18px,4.6cqmin,26px)}
+.jrow{display:flex;gap:12px;align-items:center;width:min(440px,90%)}
+.jav{width:64px;height:64px;flex:none;border-radius:50%;background:#fff center/cover;border:2px dashed var(--acc2);display:grid;place-items:center;font-size:12px;cursor:pointer;color:var(--cink)}
+.jav.has{border-style:solid;font-size:0}
+.jnm{flex:1;min-width:0;font:inherit;font-size:18px;padding:12px 14px;border-radius:14px;border:1px solid rgba(0,0,0,.15);background:#fff;color:#222}
+.jgo{border:0;border-radius:999px;padding:12px 44px;min-height:44px;background:var(--cink);color:#fff;font-weight:600;font-size:17px}
+.jgo:disabled{opacity:.35}
+.orz{background:linear-gradient(160deg,#f6c9cf,#f1b5bf);color:#5b3a3a;align-items:flex-start;text-align:left;padding:5% 7%}
+.orz.lose{background:linear-gradient(160deg,#dfe6ee,#c7d2de);color:#33404d}
+.ctl[data-s=result] .orz{display:flex}
+.orz small{font:700 clamp(13px,3cqmin,18px) Oswald,sans-serif;opacity:.7;letter-spacing:.04em}
+.orz h2{margin:.1em 0;font-size:clamp(26px,8cqmin,48px);line-height:1.1}
+.orz p{margin:0;opacity:.8;font-size:clamp(13px,3cqmin,17px);max-width:55%}
+.orz .prize{font-size:clamp(18px,5.4cqmin,30px);font-weight:600;opacity:1;margin:.2em 0}
+.orz .claim{margin-top:.6em;background:rgba(255,255,255,.6);border-radius:12px;padding:8px 14px;font-size:clamp(12px,2.8cqmin,15px);max-width:55%}
+.orz .claim b{font:700 clamp(18px,5cqmin,28px) Oswald,sans-serif;letter-spacing:.12em;display:block}
+.orz svg.gift,.orz img.gift{position:absolute;right:8%;bottom:14%;width:min(32cqw,42cqh);aspect-ratio:1;object-fit:cover;border-radius:18px;animation:pop .6s cubic-bezier(.2,1.6,.4,1)}
+.orz img.gift{box-shadow:0 14px 30px rgba(0,0,0,.2);border:6px solid #fff}
+@keyframes pop{from{transform:scale(.3) rotate(-20deg)}}
+.orz button{margin-top:4%;border:0;border-radius:999px;padding:10px 26px;min-height:44px;background:rgba(255,255,255,.75);color:inherit;font-weight:600}
+.orz canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.rot{display:none;position:absolute;top:8px;left:50%;transform:translateX(-50%);font-size:12px;background:rgba(0,0,0,.08);padding:4px 10px;border-radius:999px;white-space:nowrap;z-index:2}
+@media (orientation:portrait) and (max-width:700px){#controller .rot{display:block}#controller .ctl-main{flex-direction:column;justify-content:space-evenly}#controller .dpad{width:62cqw}#controller .grab{width:36cqw}
+  #controller .orz p,#controller .orz .claim{max-width:100%}#controller .orz .gift{position:static;width:46cqw;margin-top:14px}}
+</style>
+<div id="controller" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","cannon-es":"https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"}}</script>
+<script type="module">
+/* ---------------- shared ---------------- */
+const PREFIX = 'luckygrab-v1-';
+const hashRoom = (location.hash.match(/^#c-([a-z0-9]+)$/) || [])[1];
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+                set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } } };
+const rid = () => Math.random().toString(36).slice(2, 8);
+const fmt = ms => { ms = Math.max(0, ms); const s = Math.floor(ms / 1000), c = Math.floor(ms % 1000 / 10); return String(s).padStart(2, '0') + ':' + String(c).padStart(2, '0'); };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const safeImg = s => typeof s === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(s) ? s : '';
+const clock = t => new Date(t).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+function shrinkImage(file, size, cover = true) {
+  return new Promise((res, rej) => { const fr = new FileReader(); fr.onerror = rej; fr.onload = () => { const im = new Image(); im.onerror = rej; im.onload = () => {
+    const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d');
+    const s = cover ? Math.max(size / im.width, size / im.height) : Math.min(size / im.width, size / im.height);
+    const w = im.width * s, h = im.height * s; g.drawImage(im, (size - w) / 2, (size - h) / 2, w, h);
+    res(c.toDataURL(cover ? 'image/jpeg' : 'image/png', .82)); }; im.src = fr.result; }; fr.readAsDataURL(file); });
+}
+function shrinkFit(file, max) {
+  return new Promise((res, rej) => { const fr = new FileReader(); fr.onerror = rej; fr.onload = () => { const im = new Image(); im.onerror = rej; im.onload = () => {
+    const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', .8)); }; im.src = fr.result; }; fr.readAsDataURL(file); });
+}
+const loadImage = src => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = src; });
+const CLAW_SVG = `<svg viewBox="0 0 60 80" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M30 0v26"/><rect x="22" y="24" width="16" height="16" rx="4" fill="currentColor"/><path d="M24 40 12 56l8 16M36 40l12 16-8 16M30 40v30"/></svg>`;
+const GIFT_SVG = `<svg class="gift" viewBox="0 0 120 110"><path d="M14 48h92v52a6 6 0 0 1-6 6H20a6 6 0 0 1-6-6z" fill="#f3cf63"/><path d="M14 48h92v14H14z" fill="#e2b847"/><rect x="6" y="30" width="108" height="20" rx="5" fill="#f8dc7e"/><rect x="52" y="30" width="16" height="76" fill="#fff4c9"/><path d="M60 30C48 6 26 10 34 26c4 6 18 4 26 4zM60 30c12-24 34-20 26-4-4 6-18 4-26 4z" fill="#f8dc7e" stroke="#e2b847" stroke-width="3"/></svg>`;
+
+function confetti(cv, colors, n = 140) {
+  const g = cv.getContext('2d'); const W = cv.width = cv.clientWidth * devicePixelRatio, H = cv.height = cv.clientHeight * devicePixelRatio;
+  const ps = Array.from({ length: n }, () => ({ x: Math.random() * W, y: -Math.random() * H * .6, vx: (Math.random() - .5) * 3, vy: 2 + Math.random() * 4, r: Math.random() * 6, s: (4 + Math.random() * 6) * devicePixelRatio, c: colors[Math.random() * colors.length | 0] }));
+  let t = 0; (function f() { g.clearRect(0, 0, W, H); t++;
+    for (const p of ps) { p.x += p.vx; p.y += p.vy * devicePixelRatio; p.r += .1; g.save(); g.translate(p.x, p.y); g.rotate(p.r); g.fillStyle = p.c; g.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); g.restore(); }
+    if (t < 260) requestAnimationFrame(f); else g.clearRect(0, 0, W, H); })();
+}
+
+/* ---------------- controller UI (phone, or the local panel on the big screen) ---------------- */
+function buildController(root, send, opts = {}) {
+  root.innerHTML = `<div class="ctl" data-s="connecting">
+    <div class="rot">หมุนมือถือแนวนอนจะเล่นถนัดกว่า</div>
+    <div class="ctl-top"><div class="brand">LUCKY GRAB®</div><span class="timer">30:00</span><div class="tip">คีบลูกบอลให้ได้ แล้วลุ้นรับของรางวัล</div><button class="who"></button></div>
+    <div class="ctl-main">
+      <div class="pw"><div class="dpad"><div class="dpi"><i></i><i></i><span class="u"></span><span class="d"></span><span class="l"></span><span class="r"></span></div></div><div class="lbl">ลากเพื่อเลื่อนที่คีบ</div></div>
+      <div class="pw"><button class="grab" aria-label="Grab"><b>GRAB</b></button><div class="lbl">กดเพื่อคีบลูกบอล</div></div>
+    </div>
+    <button class="startb">เริ่มเกม</button>
+    <div class="ov oj"><small>LUCKY GRAB®</small><h3>ใส่ชื่อของคุณก่อนเริ่มเล่น</h3>
+      <div class="jrow"><label class="jav">+ รูป<input type="file" accept="image/*" hidden></label><input class="jnm" maxlength="24" placeholder="ชื่อของคุณ" enterkeyhint="done"></div>
+      <button class="jgo" disabled>ตกลง</button></div>
+    <div class="ov ow">${CLAW_SVG}<p class="wmsg"></p></div>
+    <div class="ov orz"><canvas></canvas><small>LUCKY GRAB®</small><h2></h2><p class="prize"></p><p class="sub"></p><div class="claim"></div><button class="again">เล่นอีกครั้ง</button></div>
+  </div>`;
+  const el = root.firstElementChild, $ = s => el.querySelector(s);
+  const timer = $('.timer'), dpad = $('.dpad'), dpi = $('.dpi'), grab = $('.grab'), wmsg = $('.wmsg'), orz = $('.orz');
+  const jav = $('.jav'), jfile = jav.querySelector('input'), jnm = $('.jnm'), jgo = $('.jgo'), who = $('.who');
+  let profile = opts.askName ? store.get('lg_profile', null) : { name: opts.name || 'ผู้เล่นหน้าจอ', photo: '' };
+  let draftPhoto = profile?.photo || '';
+  let state = 'connecting', endAt = 0, cur = { x: 0, z: 0 };
+  const showWho = () => { who.textContent = profile && opts.askName ? `เล่นในชื่อ “${profile.name}” · แก้ไข` : ''; who.style.display = opts.askName ? '' : 'none'; };
+  const setJav = () => { jav.style.backgroundImage = draftPhoto ? `url("${draftPhoto}")` : ''; jav.classList.toggle('has', !!draftPhoto); };
+  const setDir = (x, z) => { if (x === cur.x && z === cur.z) return; cur = { x, z }; dpi.style.transform = `rotateX(${z * 14}deg) rotateY(${x * 14}deg)`; if (state === 'play') send({ t: 'dir', x, z }); };
+  const upd = e => { const r = dpad.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2), dead = r.width * .1;
+    let x = Math.abs(dx) > dead ? Math.sign(dx) : 0, z = Math.abs(dy) > dead ? Math.sign(dy) : 0;
+    if (Math.abs(dx) > Math.abs(dy) * 2.2) z = 0; if (Math.abs(dy) > Math.abs(dx) * 2.2) x = 0; setDir(x, z); };
+  dpad.addEventListener('pointerdown', e => { dpad.setPointerCapture(e.pointerId); upd(e); });
+  dpad.addEventListener('pointermove', e => { if (dpad.hasPointerCapture(e.pointerId)) upd(e); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) dpad.addEventListener(ev, () => setDir(0, 0));
+  grab.addEventListener('pointerdown', () => { grab.classList.add('down'); if (state === 'play') { send({ t: 'grab' }); try { navigator.vibrate?.(40); } catch {} } });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) grab.addEventListener(ev, () => grab.classList.remove('down'));
+  $('.startb').addEventListener('click', () => send({ t: 'start', name: profile?.name || 'ผู้เล่น', photo: profile?.photo || '' }));
+  $('.again').addEventListener('click', () => { set('start'); send({ t: 'hello' }); });
+  who.addEventListener('click', () => { jnm.value = profile?.name || ''; draftPhoto = profile?.photo || ''; setJav(); jgo.disabled = !jnm.value.trim(); set('join'); });
+  jnm.addEventListener('input', () => jgo.disabled = !jnm.value.trim());
+  jnm.addEventListener('keydown', e => { if (e.key === 'Enter' && !jgo.disabled) jgo.click(); });
+  jfile.addEventListener('change', async () => { const f = jfile.files[0]; if (!f) return; try { draftPhoto = await shrinkImage(f, 128); setJav(); } catch {} });
+  jgo.addEventListener('click', () => { profile = { name: jnm.value.trim().slice(0, 24), photo: draftPhoto }; store.set('lg_profile', profile); showWho(); set('start'); send({ t: 'hello' }); });
+  const set = s => { state = s; el.dataset.s = s; if (s !== 'play') setDir(0, 0); };
+  (function tick() { if (state === 'play') timer.textContent = fmt(endAt - performance.now()); requestAnimationFrame(tick); })();
+  showWho();
+  return {
+    el,
+    receive(m) {
+      if (m.t === 'theme') el.classList.toggle('gold', m.name === 'gold');
+      else if (m.t === 'ready') { if (state === 'result' || state === 'join') return; timer.textContent = fmt(m.time * 1000); if (!profile) { setJav(); set('join'); setTimeout(() => jnm.focus(), 50); } else set('start'); }
+      else if (m.t === 'play') { endAt = performance.now() + m.ms; set('play'); }
+      else if (m.t === 'grabbing') { wmsg.innerHTML = 'กำลังคีบ… ลุ้นกันเลย!<br>ดูผลบนจอใหญ่'; set('grabbing'); }
+      else if (m.t === 'wait') { if (state === 'result' || state === 'join') return; wmsg.innerHTML = 'มีผู้เล่นคนอื่นกำลังเล่นอยู่<br>กรุณารอสักครู่ แล้วกดเริ่มเกมอีกครั้ง'; set('wait'); setTimeout(() => { if (state === 'wait') send({ t: 'hello' }); }, 2500); }
+      else if (m.t === 'result') {
+        orz.classList.toggle('lose', !m.win); orz.querySelector('.gift')?.remove();
+        orz.querySelector('h2').textContent = m.win ? 'ยินดีด้วย!' : 'เสียดายจัง!';
+        orz.querySelector('.prize').textContent = m.win ? `คุณได้รับ: ${m.prize?.name || 'ของรางวัล'}` : '';
+        orz.querySelector('.sub').textContent = m.win ? `${profile?.name || ''} แสดงหน้าจอนี้กับเจ้าหน้าที่เพื่อรับรางวัล` : (m.empty ? 'ของรางวัลรอบนี้หมดแล้ว ขอบคุณที่ร่วมสนุก' : 'ลูกบอลหลุดไปนิดเดียว ลองใหม่อีกครั้งนะ');
+        const claim = orz.querySelector('.claim'); claim.style.display = m.win ? '' : 'none';
+        if (m.win) { claim.innerHTML = `รหัสรับรางวัล<b>${esc(m.code)}</b>${esc(clock(m.at))} น.`; if (opts.askName) { const mine = store.get('lg_mywins', []); mine.unshift({ prize: m.prize?.name, code: m.code, at: m.at }); store.set('lg_mywins', mine.slice(0, 20)); } }
+        const img = safeImg(m.prize?.img);
+        if (m.win) { if (img) { const i = new Image(); i.className = 'gift'; i.src = img; i.alt = ''; orz.appendChild(i); } else orz.insertAdjacentHTML('beforeend', GIFT_SVG); }
+        set('result'); if (m.win) { confetti(orz.querySelector('canvas'), ['#fff', '#f3cf63', '#e98aa0', '#c9e4ff']); try { navigator.vibrate?.([80, 60, 160]); } catch {} }
+      }
+      else if (m.t === 'status') { wmsg.innerHTML = m.text; set(m.err ? 'error' : 'connecting'); }
+    }
+  };
+}
+
+/* ---------------- phone controller mode ---------------- */
+if (hashRoom) {
+  const root = document.getElementById('controller'); root.hidden = false;
+  let conn = null;
+  const ctl = buildController(root, m => { if (conn?.open) conn.send(m); }, { askName: true });
+  ctl.receive({ t: 'status', text: 'กำลังเชื่อมต่อกับจอเกม…' });
+  try {
+    const peer = new Peer();
+    peer.on('open', () => {
+      conn = peer.connect(PREFIX + hashRoom, { reliable: true });
+      conn.on('open', () => conn.send({ t: 'hello' }));
+      conn.on('data', m => ctl.receive(m));
+      conn.on('close', () => ctl.receive({ t: 'status', err: 1, text: 'การเชื่อมต่อหลุด<br>กรุณาสแกน QR ใหม่อีกครั้ง' }));
+    });
+    peer.on('error', e => ctl.receive({ t: 'status', err: 1, text: e.type === 'peer-unavailable' ? 'ไม่พบจอเกมนี้<br>กรุณาสแกน QR บนจออีกครั้ง' : 'เชื่อมต่อไม่สำเร็จ<br>ลองรีเฟรชหน้านี้' }));
+  } catch { ctl.receive({ t: 'status', err: 1, text: 'อุปกรณ์นี้ไม่รองรับการเชื่อมต่อ' }); }
+} else {
+  runDisplay();
+}
+
+/* ---------------- big-screen display mode ---------------- */
+async function runDisplay() {
+  document.getElementById('display').hidden = false;
+  const THREE = await import('three');
+  const CANNON = await import('cannon-es');
+  const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js');
+  try { await Promise.race([document.fonts.load('700 80px Oswald'), new Promise(r => setTimeout(r, 1500))]); } catch {}
+
+  const THEMES = {
+    neon: { wall: '#9ea2a6', acc: 0xb8f23a, colors: ['#c6f432', '#ffd21f', '#1f5bff', '#ff3fd0', '#ffd2ad', '#f2f5ea'], cluster: [0xffffff, 0xdfe8f5], metal: 0, light: 0xdfe6ff },
+    gold: { wall: '#a8a6a1', acc: 0xefe6cf, colors: ['#d9cf97', '#c9d3dd', '#e4e8ec', '#cfc38a', '#bcc8d4', '#f1efe6'], cluster: [0xd9b85c, 0xc7ccd3], metal: .6, light: 0xfff3e0 }
+  };
+  const DIFF = { easy: { win: 75, radius: .95 }, normal: { win: 40, radius: .8 }, hard: { win: 15, radius: .65 } };
+  const S = Object.assign({ win: 40, radius: .8, diff: 'normal', time: 30, theme: 'neon', base: '', room: rid(), pattern: 'mix', colors: THEMES.neon.colors.slice(), logo: '', shapes: true,
+    prizes: [{ id: rid(), name: 'ส่วนลด 10%', qty: 30, img: '' }, { id: rid(), name: 'แก้วน้ำลิมิเต็ด', qty: 10, img: '' }, { id: rid(), name: 'หูฟังไร้สาย (รางวัลใหญ่)', qty: 1, img: '' }] }, store.get('lg_settings', {}));
+  Object.assign(S, { qrPos: S.qrPos || 'center', qrSize: S.qrSize || 'm' });
+  const LOOK = ['theme', 'pattern', 'colors', 'logo', 'shapes', 'title', 'bgType', 'bgColor', 'bgImg'];
+  const newBox = (name, from = {}) => ({ id: rid(), name, theme: 'neon', pattern: 'mix', colors: THEMES.neon.colors.slice(), logo: '', shapes: true, title: 'LUCKY GRAB', bgType: 'concrete', bgColor: '#e9dfd3', bgImg: '', ...from });
+  if (!Array.isArray(S.boxes) || !S.boxes.length) S.boxes = [newBox('กล่องหลัก', { theme: S.theme, pattern: S.pattern, colors: S.colors, logo: S.logo, shapes: S.shapes })];
+  const activeBox = () => S.boxes.find(b => b.id === S.activeBox) || S.boxes[0];
+  const useBox = b => { S.activeBox = b.id; const d = newBox(''); for (const k of LOOK) S[k] = b[k] ?? d[k]; };
+  useBox(activeBox());
+  let winners = store.get('lg_winners', []);
+  const save = () => { const ok = store.set('lg_settings', S); store.set('lg_winners', winners); return ok; };
+  save();
+  const stockLeft = () => S.prizes.reduce((a, p) => a + Math.max(0, p.qty | 0), 0);
+  function pickPrize() {
+    const n = stockLeft(); if (!n) return null; let r = Math.random() * n;
+    for (const p of S.prizes) { r -= Math.max(0, p.qty | 0); if (r < 0) return p; } return null;
+  }
+
+  // dimensions
+  const H = 7.6, D = 4, TOP = 6.1, W = Math.min(14, Math.max(5.6, H * innerWidth / innerHeight * .98));
+  const stageEl = document.getElementById('stage');
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  stageEl.appendChild(renderer.domElement);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color('#2a2a2a');
+  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture;
+  const camera = new THREE.PerspectiveCamera(38, 1, .1, 100);
+
+  function concrete(base, text, ar = 1, plain = false) {
+    const c = document.createElement('canvas'); c.width = Math.round(1024 * ar); c.height = 1024; const g = c.getContext('2d');
+    g.fillStyle = base; g.fillRect(0, 0, c.width, 1024);
+    if (!plain) for (let i = 0; i < 2600; i++) { const l = Math.random() < .5; g.fillStyle = `rgba(${l ? 255 : 0},${l ? 255 : 0},${l ? 255 : 0},${Math.random() * .045})`; g.beginPath(); g.arc(Math.random() * c.width, Math.random() * 1024, 2 + Math.random() * 40, 0, 7); g.fill(); }
+    const id = g.getImageData(0, 0, c.width, 1024), d = id.data; for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - .5) * (plain ? 7 : 18); d[i] += n; d[i + 1] += n; d[i + 2] += n; } g.putImageData(id, 0, 0);
+    if (!plain) for (let ix = 0; ix < Math.round(6 * ar); ix++) for (let iy = 0; iy < 6; iy++) { const x = (ix + .5) * c.width / Math.round(6 * ar), y = (iy + .5) * 1024 / 6 + (text ? 40 : 0); const rg = g.createRadialGradient(x, y, 1, x, y, 9); rg.addColorStop(0, 'rgba(0,0,0,.55)'); rg.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = rg; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); }
+    if (!plain) { g.strokeStyle = 'rgba(0,0,0,.08)'; g.lineWidth = 2; } else g.strokeStyle = 'transparent'; g.beginPath(); g.moveTo(c.width / 2, 0); g.lineTo(c.width / 2, 1024); g.stroke();
+    if (text) wallTitle(g, c.width, text, new THREE.Color(base).getHSL({}, THREE.SRGBColorSpace).l > .45);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+  }
+  function wallTitle(g, w, text, darkInk) {
+    let size = 128; g.textAlign = 'center';
+    do { g.font = `700 ${size}px Oswald, Prompt, Impact, sans-serif`; size -= 6; } while (g.measureText(text).width > w * .86 && size > 40);
+    g.fillStyle = darkInk ? 'rgba(255,255,255,.18)' : 'rgba(0,0,0,.25)'; g.fillText(text, w / 2 + 4, 152);
+    g.fillStyle = darkInk ? 'rgba(40,42,46,.72)' : 'rgba(255,255,255,.85)'; g.fillText(text, w / 2, 148);
+  }
+  function imageWall(im, ar, text) {
+    const c = document.createElement('canvas'); c.width = 2048; c.height = Math.round(2048 / ar); const g = c.getContext('2d');
+    const k = Math.max(c.width / im.width, c.height / im.height), w = im.width * k, h = im.height * k; g.drawImage(im, (c.width - w) / 2, (c.height - h) / 2, w, h);
+    if (text) { g.save(); g.scale(2, 2); g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 12; wallTitle(g, 1024, text, false); g.restore(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+  }
+  const cab = new THREE.Group(); scene.add(cab);
+  async function buildCabinet() {
+    const T = THEMES[S.theme], title = String(S.title ?? '').trim(), plain = S.bgType === 'color', base = plain ? S.bgColor : T.wall;
+    const im = S.bgType === 'image' && safeImg(S.bgImg) ? await loadImage(S.bgImg) : null;
+    cab.clear();
+    document.querySelector('.qr h1').textContent = title || 'LUCKY GRAB';
+    const wm = (text, ar) => new THREE.MeshStandardMaterial({ map: concrete(base, text, ar, plain), roughness: .95 });
+    const add = (geo, mat, pos, rot) => { const m = new THREE.Mesh(geo, mat); m.position.set(...pos); if (rot) m.rotation.set(...rot); m.receiveShadow = true; cab.add(m); return m; };
+    add(new THREE.PlaneGeometry(W, H), im ? new THREE.MeshStandardMaterial({ map: imageWall(im, W / H, title), roughness: .9 }) : wm(title, W / H), [0, H / 2, -D / 2]);
+    const side = wm('', D / H);
+    add(new THREE.PlaneGeometry(D, H), side, [-W / 2, H / 2, 0], [0, Math.PI / 2, 0]);
+    add(new THREE.PlaneGeometry(D, H), side, [W / 2, H / 2, 0], [0, -Math.PI / 2, 0]);
+    add(new THREE.PlaneGeometry(W, D), wm('', W / D), [0, H, 0], [Math.PI / 2, 0, 0]);
+    add(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ color: '#77777a', roughness: 1 }), [0, 0, 0], [-Math.PI / 2, 0, 0]);
+    const fr = new THREE.MeshStandardMaterial({ color: '#8c8c8a', roughness: .9 }), ft = .5;
+    add(new THREE.BoxGeometry(W + 2 * ft + 6, ft + 3, .4), fr, [0, H + ft / 2 + 1.5 - .25, D / 2 + .2]);
+    add(new THREE.BoxGeometry(W + 2 * ft + 6, 3, .4), fr, [0, -1.5 + .02, D / 2 + .2]);
+    add(new THREE.BoxGeometry(3 + ft, H + 6, .4), fr, [-W / 2 - (3 + ft) / 2, H / 2, D / 2 + .2]);
+    add(new THREE.BoxGeometry(3 + ft, H + 6, .4), fr, [W / 2 + (3 + ft) / 2, H / 2, D / 2 + .2]);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(W, .08, .08), new THREE.MeshBasicMaterial({ color: T.light })); strip.position.set(0, H - .05, D / 2 - .1); cab.add(strip);
+  }
+
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x555555, .55));
+  const key = new THREE.DirectionalLight(0xffffff, 2.1); key.position.set(2, 11, 9); key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -6, right: 6, top: 8, bottom: -2, near: 1, far: 30 }); key.shadow.bias = -.0005;
+  scene.add(key);
+  const fill = new THREE.PointLight(0xdfe6ff, 18, 14); fill.position.set(0, H - .4, 1.4); scene.add(fill);
+
+  // physics
+  const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -14, 0) });
+  world.broadphase = new CANNON.SAPBroadphase(world); world.solver.iterations = 12; world.allowSleep = false;
+  world.defaultContactMaterial.friction = .35; world.defaultContactMaterial.restitution = .15;
+  const plane = (pos, euler) => { const b = new CANNON.Body({ mass: 0, shape: new CANNON.Plane() }); b.position.set(...pos); b.quaternion.setFromEuler(...euler); world.addBody(b); };
+  plane([0, 0, 0], [-Math.PI / 2, 0, 0]); plane([-W / 2, 0, 0], [0, Math.PI / 2, 0]); plane([W / 2, 0, 0], [0, -Math.PI / 2, 0]);
+  plane([0, 0, -D / 2], [0, 0, 0]); plane([0, 0, D / 2], [0, Math.PI, 0]);
+  const pusher = new CANNON.Body({ mass: 1, type: CANNON.Body.KINEMATIC, shape: new CANNON.Sphere(.36) }); pusher.position.set(0, TOP, 0); world.addBody(pusher);
+
+  // ball textures (equirectangular 2:1)
+  let logoImg = null;
+  const loadLogo = () => new Promise(r => { const src = safeImg(S.logo); if (!src) { logoImg = null; return r(); } const i = new Image(); i.onload = () => { logoImg = i; r(); }; i.onerror = () => { logoImg = null; r(); }; i.src = src; });
+  const texCache = new Map();
+  function ballTex(color, pat) {
+    const k = color + pat; if (texCache.has(k)) return texCache.get(k);
+    const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+    g.fillStyle = color; g.fillRect(0, 0, 512, 256);
+    const lightC = new THREE.Color(color).getHSL({}, THREE.SRGBColorSpace).l > .75 ? 'rgba(0,0,0,.14)' : '#ffffff';
+    if (pat === 'stripe') { g.fillStyle = lightC; for (let i = 0; i < 6; i++) g.fillRect(i * 512 / 6, 0, 512 / 12, 256); }
+    else if (pat === 'dot') { g.fillStyle = lightC; for (let y = 0; y < 6; y++) for (let x = 0; x < 12; x++) { g.beginPath(); g.ellipse(x * 512 / 12 + (y % 2) * 21 + 10, y * 256 / 6 + 21, 10 / Math.max(.35, Math.sin((y + .5) / 6 * Math.PI)), 10, 0, 0, 7); g.fill(); } }
+    else if (pat === 'star') { g.fillStyle = lightC; const star = (cx, cy, r) => { g.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, rr = i % 2 ? r * .45 : r; g.lineTo(cx + Math.cos(a) * rr * 1.4, cy + Math.sin(a) * rr); } g.fill(); }; for (let y = 1; y < 4; y++) for (let x = 0; x < 6; x++) star(x * 512 / 6 + (y % 2) * 42 + 30, y * 64, 18); }
+    else if (pat === 'logo' && logoImg) { const s = 112, ar = logoImg.width / logoImg.height, w = ar >= 1 ? s : s * ar, h = ar >= 1 ? s / ar : s;
+      for (const cx of [128, 384]) { g.fillStyle = 'rgba(255,255,255,.92)'; g.beginPath(); g.ellipse(cx, 128, 92, 70, 0, 0, 7); g.fill(); g.drawImage(logoImg, cx - w * .7, 128 - h / 2, w * 1.4, h); } }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; texCache.set(k, t); return t;
+  }
+
+  const items = []; const itemGroup = new THREE.Group(); scene.add(itemGroup);
+  const lantern = r => { const geo = new THREE.SphereGeometry(r, 48, 24), p = geo.attributes.position, v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const a = Math.atan2(v.z, v.x), k = 1 + .05 * Math.abs(Math.cos(8 * a)); v.x *= k; v.z *= k; p.setXYZ(i, v.x, v.y, v.z); } geo.computeVertexNormals(); return geo; };
+  async function buildItems() {
+    await loadLogo(); texCache.forEach(t => t.dispose()); texCache.clear();
+    for (const it of items) world.removeBody(it.body); items.length = 0; itemGroup.clear();
+    const T = THEMES[S.theme], N = Math.round(74 * W / 8), cols = S.colors.length ? S.colors : T.colors;
+    const pats = S.pattern === 'mix' ? ['solid', 'solid', 'stripe', 'dot', 'star', ...(logoImg ? ['logo', 'logo'] : [])] : [S.pattern === 'logo' && !logoImg ? 'solid' : S.pattern];
+    for (let i = 0; i < N; i++) {
+      const kind = !S.shapes ? 'ball' : i % 9 === 0 ? 'cluster' : i % 7 === 0 ? 'lantern' : 'ball';
+      const body = new CANNON.Body({ mass: 1, linearDamping: .12, angularDamping: .3 }); let mesh, r;
+      if (kind === 'cluster') {
+        r = .55; mesh = new THREE.Group(); const sr = .3, mat = new THREE.MeshStandardMaterial({ color: T.cluster[i % 2], metalness: S.theme === 'gold' ? .9 : .1, roughness: S.theme === 'gold' ? .22 : .45 });
+        const offs = [[.2, 0, .2], [-.2, 0, .2], [.2, 0, -.2], [-.2, 0, -.2], [0, .22, 0], [0, -.22, 0]];
+        for (const o of offs) { body.addShape(new CANNON.Sphere(sr), new CANNON.Vec3(...o)); const m = new THREE.Mesh(new THREE.SphereGeometry(sr, 24, 16), mat); m.position.set(...o); m.castShadow = m.receiveShadow = true; mesh.add(m); }
+      } else {
+        r = kind === 'lantern' ? .56 : .44 + Math.random() * .18;
+        body.addShape(new CANNON.Sphere(r));
+        const col = cols[i % cols.length], pat = kind === 'lantern' ? 'stripe' : pats[(i * 7 + (i >> 2)) % pats.length];
+        const mat = new THREE.MeshStandardMaterial({ map: ballTex(col, kind === 'lantern' ? 'stripe' : pat), roughness: S.theme === 'gold' ? .5 : .32, metalness: T.metal * (pat === 'solid' && i % 4 === 0 ? 1 : 0) });
+        mesh = new THREE.Mesh(kind === 'lantern' ? lantern(r) : new THREE.SphereGeometry(r, 40, 28), mat); mesh.castShadow = mesh.receiveShadow = true;
+      }
+      body.position.set((Math.random() - .5) * (W - 1.4), 1 + i * .16, (Math.random() - .5) * (D - 1.4));
+      body.quaternion.setFromEuler(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+      world.addBody(body); itemGroup.add(mesh); items.push({ body, mesh, r });
+    }
+    for (let i = 0; i < 520; i++) world.step(1 / 60);
+    sync();
+  }
+  const sync = () => { for (const it of items) { it.mesh.position.copy(it.body.position); it.mesh.quaternion.copy(it.body.quaternion); } };
+
+  // claw
+  const claw = new THREE.Group(); scene.add(claw);
+  const prongs = [];
+  function buildClaw() {
+    claw.clear(); prongs.length = 0;
+    const T = THEMES[S.theme];
+    const metal = new THREE.MeshStandardMaterial({ color: 0xc9ccd2, metalness: .9, roughness: .28 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x5b5f66, metalness: .8, roughness: .35 });
+    const accMat = new THREE.MeshStandardMaterial({ color: T.acc, roughness: .45, emissive: S.theme === 'neon' ? T.acc : 0, emissiveIntensity: .12 });
+    const m = (geo, mat, y) => { const o = new THREE.Mesh(geo, mat); o.position.y = y; o.castShadow = true; claw.add(o); return o; };
+    m(new THREE.CylinderGeometry(.035, .035, 8, 10), metal, 4.6);
+    m(new THREE.CylinderGeometry(.14, .14, .06, 20), metal, .62);
+    for (let i = 0; i < 4; i++) m(new THREE.CylinderGeometry(.13, .13, .12, 20), accMat, .5 - i * .14);
+    m(new THREE.CylinderGeometry(.16, .12, .14, 20), dark, -.08);
+    m(new THREE.CylinderGeometry(.015, .015, 1.1, 6), metal, -.6);
+    for (let i = 0; i < 3; i++) {
+      const pivot = new THREE.Group(); pivot.position.y = -.14; pivot.rotation.y = i * Math.PI * 2 / 3; claw.add(pivot);
+      const swing = new THREE.Group(); pivot.add(swing);
+      const a1 = new THREE.Mesh(new THREE.BoxGeometry(.07, .62, .1), metal); a1.position.y = -.31; a1.castShadow = true; swing.add(a1);
+      const joint = new THREE.Mesh(new THREE.SphereGeometry(.07, 12, 10), accMat); joint.position.y = -.62; swing.add(joint);
+      const tip = new THREE.Group(); tip.position.y = -.62; swing.add(tip);
+      const a2 = new THREE.Mesh(new THREE.BoxGeometry(.06, .55, .08), metal); a2.position.y = -.27; a2.castShadow = true; tip.add(a2);
+      prongs.push({ swing, tip });
+    }
+  }
+  const OPEN = .72, CLOSED = .12;
+  const setOpen = th => { for (const p of prongs) { p.swing.rotation.z = th; p.tip.rotation.z = -th * .9 - .55; } };
+
+  async function applyTheme() {
+    document.body.classList.toggle('gold', S.theme === 'gold');
+    localCtl?.el.classList.toggle('gold', S.theme === 'gold');
+    fill.color.set(THEMES[S.theme].light);
+    await buildCabinet(); buildClaw(); await buildItems(); setOpen(G.open); applyQR();
+    for (const c of everyone()) sendTo(c, { t: 'theme', name: S.theme });
+    document.getElementById('ringArc').setAttribute('stroke', '#' + new THREE.Color(THEMES[S.theme].acc).getHexString());
+  }
+
+  // game state
+  const G = { phase: 'idle', player: null, prof: null, last: null, dir: { x: 0, z: 0 }, endAt: 0, x: 0, z: 0, y: TOP, open: OPEN, target: 0, t: 0, held: null, willWin: false, slipY: 0, slipped: false };
+  const conns = new Set();
+  let localCtl = null;
+  const sendTo = (c, m) => { if (c === 'local') localCtl?.receive(m); else if (c?.open) try { c.send(m); } catch {} };
+  const statusFor = c => G.phase === 'idle' ? { t: 'ready', time: S.time } : c === G.player ? (G.phase === 'play' ? { t: 'play', ms: G.endAt - performance.now() } : { t: 'grabbing' }) : { t: 'wait' };
+  const everyone = () => [...conns, 'local'];
+  const broadcast = skip => { for (const c of everyone()) if (c !== G.player && c !== skip) sendTo(c, statusFor(c)); };
+  function handle(src, m) {
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'hello') { sendTo(src, { t: 'theme', name: S.theme }); sendTo(src, statusFor(src)); }
+    else if (m.t === 'start') { if (G.phase === 'idle') startGame(src, { name: String(m.name || 'ผู้เล่น').slice(0, 24), photo: safeImg(m.photo) }); else if (src !== G.player) sendTo(src, { t: 'wait' }); }
+    else if (m.t === 'dir') { if (src === G.player) G.dir = { x: Math.sign(m.x) || 0, z: Math.sign(m.z) || 0 }; }
+    else if (m.t === 'grab') { if (src === G.player && G.phase === 'play') beginDrop(); }
+  }
+  const qrEl = document.getElementById('qr'), ring = document.getElementById('ring'), ringArc = document.getElementById('ringArc'), ringNum = document.getElementById('ringNum');
+  const pc = document.getElementById('pc'), pcAv = document.getElementById('pcAv'), pcName = document.getElementById('pcName');
+  const bannerEl = document.getElementById('banner'); let bannerT;
+  const banner = (h, p, ms = 2200) => { bannerEl.querySelector('h2').textContent = h; bannerEl.querySelector('p').textContent = p || ''; bannerEl.classList.add('on'); clearTimeout(bannerT); bannerT = setTimeout(() => bannerEl.classList.remove('on'), ms); };
+  const stockEl = document.getElementById('stock'), winsEl = document.getElementById('wins');
+  const renderHud = () => {
+    stockEl.textContent = 'รางวัลคงเหลือ: ' + stockLeft();
+    winsEl.innerHTML = winners.slice(0, 3).map(w => `<div>🏆 ${esc(w.name)} · ${esc(w.prize)}</div>`).join('');
+  };
+  function startGame(src, prof) {
+    Object.assign(G, { phase: 'play', player: src, prof, dir: { x: 0, z: 0 }, endAt: performance.now() + S.time * 1000, held: null, slipped: false });
+    sendTo(src, { t: 'play', ms: S.time * 1000 }); broadcast();
+    pcName.textContent = prof.name; pcAv.textContent = prof.photo ? '' : prof.name.trim().charAt(0).toUpperCase();
+    pcAv.style.backgroundImage = prof.photo ? `url("${prof.photo}")` : ''; pc.classList.add('on');
+    qrEl.classList.add('dim'); banner('START!', `${prof.name} เลื่อนที่คีบแล้วกด GRAB`, 1800);
+  }
+  function beginDrop() {
+    G.phase = 'drop'; G.dir = { x: 0, z: 0 }; sendTo(G.player, { t: 'grabbing' });
+    let top = 0; for (const it of items) { const p = it.body.position, h = Math.hypot(p.x - G.x, p.z - G.z); if (h < .75) top = Math.max(top, p.y + it.r * .6); }
+    G.target = Math.max(1.05, top + .85);
+  }
+  function decide() {
+    let best = null, bd = 1e9;
+    for (const it of items) { const p = it.body.position, h = Math.hypot(p.x - G.x, p.z - G.z); if (h < S.radius && p.y < G.y - .25 && p.y > G.y - 1.9 && h < bd) { bd = h; best = it; } }
+    G.willWin = !!best && stockLeft() > 0 && Math.random() * 100 < S.win;
+    if (best) { G.held = best; best.body.type = CANNON.Body.KINEMATIC; best.body.velocity.setZero(); best.body.angularVelocity.setZero(); G.slipY = G.y + (TOP - G.y) * (.25 + Math.random() * .5); }
+  }
+  function release() { const b = G.held.body; b.type = CANNON.Body.DYNAMIC; b.velocity.set(0, -1, 0); b.angularVelocity.set(Math.random() * 4 - 2, 0, Math.random() * 4 - 2); b.wakeUp(); G.held = null; }
+  function finish() {
+    let win = !!G.held && G.willWin, prize = null;
+    if (win) { prize = pickPrize(); if (!prize) win = false; }
+    G.phase = 'result'; G.t = win ? 5 : 2.8;
+    if (win) {
+      prize.qty = Math.max(0, (prize.qty | 0) - 1);
+      const rec = { name: G.prof.name, prize: prize.name, code: rid().toUpperCase(), at: Date.now() };
+      winners.unshift(rec); save(); renderHud();
+      sendTo(G.player, { t: 'result', win: true, prize: { name: prize.name, img: prize.img }, code: rec.code, at: rec.at });
+      banner('ยินดีด้วย!', `${G.prof.name} ได้รับ ${prize.name}`, 4600);
+      confetti(document.getElementById('conf'), S.theme === 'gold' ? ['#f3d27a', '#fff', '#d8dee6', '#e7b9a5'] : ['#c6f432', '#ff3fd0', '#1f5bff', '#ffd21f', '#fff']);
+    } else {
+      const empty = stockLeft() === 0;
+      sendTo(G.player, { t: 'result', win: false, empty });
+      banner('เสียดาย!', empty ? 'ของรางวัลหมดแล้ว' : G.slipped ? 'ลูกบอลหลุดไปนิดเดียว ลองใหม่อีกครั้ง' : 'คีบไม่โดน ลองใหม่อีกครั้งนะ', 2600);
+    }
+  }
+  function toIdle() { if (G.held) release(); G.last = G.player; G.phase = 'idle'; G.player = null; pc.classList.remove('on'); qrEl.classList.remove('dim'); broadcast(G.last); }
+
+  function resize() {
+    const w = stageEl.clientWidth, h = stageEl.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h;
+    const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), m = 1.04;
+    const dist = Math.max((H * m / 2) / t, (W * m / 2) / (t * camera.aspect));
+    camera.position.set(0, H / 2, D / 2 + dist); camera.lookAt(0, H / 2, 0); camera.updateProjectionMatrix();
+  }
+  addEventListener('resize', resize);
+
+  const tmp = new THREE.Vector3(); let last = performance.now(), building = false;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(.05, Math.max(.001, (now - last) / 1000)); last = now;
+    if (building) return;
+    const lim = { x: W / 2 - .75, z: D / 2 - .75 };
+    if (G.phase === 'idle') { G.x += (0 - G.x) * dt * 1.5; G.z += (0 - G.z) * dt * 1.5; G.y += (TOP - G.y) * dt * 3; G.open += (OPEN - G.open) * dt * 4; }
+    else if (G.phase === 'play') {
+      const k = (G.dir.x && G.dir.z) ? .7071 : 1;
+      G.x = THREE.MathUtils.clamp(G.x + G.dir.x * 2.6 * k * dt, -lim.x, lim.x); G.z = THREE.MathUtils.clamp(G.z + G.dir.z * 2.6 * k * dt, -lim.z, lim.z);
+      G.open += (OPEN - G.open) * dt * 6;
+      if (now >= G.endAt) beginDrop();
+    } else if (G.phase === 'drop') { G.y -= 2.6 * dt; if (G.y <= G.target) { G.y = G.target; G.phase = 'close'; G.t = 0; } }
+    else if (G.phase === 'close') { G.t += dt; G.open = THREE.MathUtils.lerp(OPEN, CLOSED, Math.min(1, G.t / .55)); if (G.t >= .55) { decide(); G.phase = 'pause'; G.t = 0; } }
+    else if (G.phase === 'pause') { G.t += dt; if (G.t > .35) G.phase = 'lift'; }
+    else if (G.phase === 'lift') { G.y += 1.7 * dt; if (G.held && !G.willWin && G.y >= G.slipY) { release(); G.slipped = true; G.open = .4; } if (G.y >= TOP) { G.y = TOP; finish(); } }
+    else if (G.phase === 'result') { G.t -= dt; if (G.t <= 0) toIdle(); if (!G.held) G.open += (OPEN - G.open) * dt * 3; }
+
+    pusher.velocity.set((G.x - pusher.position.x) / dt, (G.y - .95 - pusher.position.y) / dt, (G.z - pusher.position.z) / dt);
+    if (G.held) { const b = G.held.body; b.velocity.set((G.x - b.position.x) / dt, (G.y - 1.02 - b.position.y) / dt, (G.z - b.position.z) / dt); b.angularVelocity.setZero(); }
+    world.step(1 / 60, dt, 4); sync();
+
+    claw.position.set(G.x, G.y, G.z); setOpen(G.open);
+    if (G.phase === 'play') {
+      const rem = Math.max(0, G.endAt - now); tmp.set(G.x + .75, G.y + .25, G.z).project(camera);
+      ring.style.display = 'block'; ring.style.transform = `translate(${(tmp.x + 1) / 2 * innerWidth}px,${(1 - tmp.y) / 2 * innerHeight}px)`;
+      ringNum.textContent = Math.ceil(rem / 1000); ringArc.setAttribute('stroke-dashoffset', 169.6 * (1 - rem / (S.time * 1000)));
+    } else ring.style.display = 'none';
+    renderer.render(scene, camera);
+  }
+
+  // networking — phones connect over WebRTC (works when this file is hosted on a normal https website)
+  const qrCode = document.getElementById('qrCode'), stat = document.getElementById('stat');
+  const updStat = () => stat.textContent = 'ผู้เล่นที่เชื่อมต่อ: ' + conns.size;
+  let peer = null;
+  function showQR() {
+    const base = (S.base || location.href).split('#')[0], url = base + '#c-' + S.room;
+    try { const q = qrcode(0, 'M'); q.addData(url); q.make(); qrCode.className = 'code'; qrCode.innerHTML = q.createSvgTag({ cellSize: 4, margin: 1, scalable: true }); qrCode.title = url; } catch { qrCode.textContent = url; }
+  }
+  function applyQR() {
+    const dim = qrEl.classList.contains('dim');
+    qrEl.className = 'qr ' + (S.qrPos === 'center' ? '' : 'corner ' + S.qrPos) + ' ' + S.qrSize + (dim ? ' dim' : '');
+    for (const k of ['tl', 'tr', 'bl', 'br', 'center']) document.body.classList.toggle('qr-' + k, S.qrPos === k);
+  }
+  function qrNote() { qrCode.className = 'code msg'; qrCode.innerHTML = 'โหมดสแกนด้วยมือถือต้องเปิดไฟล์นี้จากเว็บไซต์ที่โฮสต์เอง<br><b>กด 🎮 เพื่อทดลองเล่นบนจอนี้</b>'; }
+  function startPeer() {
+    try { peer?.destroy(); } catch {}
+    if (!/^https?:$/.test(location.protocol) || typeof Peer === 'undefined' || typeof RTCPeerConnection === 'undefined') { qrNote(); return; }
+    qrCode.className = 'code msg'; qrCode.textContent = 'กำลังเปิดห้อง…';
+    try { peer = new Peer(PREFIX + S.room); } catch { qrNote(); return; }
+    peer.on('open', showQR);
+    peer.on('connection', c => {
+      c.on('open', () => { conns.add(c); updStat(); });
+      c.on('data', m => handle(c, m));
+      c.on('close', () => { conns.delete(c); updStat(); if (c === G.player) G.dir = { x: 0, z: 0 }; });
+    });
+    peer.on('error', e => { if (e.type === 'unavailable-id') { S.room = rid(); save(); startPeer(); } else if (!peer.open) qrNote(); });
+    peer.on('disconnected', () => { try { peer.reconnect(); } catch {} });
+  }
+
+  // local play + keyboard
+  const localEl = document.getElementById('local');
+  localCtl = buildController(localEl, m => handle('local', m), { name: 'ผู้เล่นหน้าจอ' });
+  document.getElementById('btnLocal').onclick = () => { localEl.classList.toggle('on'); handle('local', { t: 'hello' }); };
+  document.getElementById('btnFull').onclick = () => { try { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); } catch {} };
+  const modal = document.getElementById('modal'), form = document.getElementById('setForm');
+  const keys = new Set(), km = { arrowleft: 'l', a: 'l', arrowright: 'r', d: 'r', arrowup: 'u', w: 'u', arrowdown: 'b', s: 'b' };
+  const keyDir = () => handle('local', { t: 'dir', x: (keys.has('r') ? 1 : 0) - (keys.has('l') ? 1 : 0), z: (keys.has('b') ? 1 : 0) - (keys.has('u') ? 1 : 0) });
+  addEventListener('keydown', e => {
+    if (modal.classList.contains('on') || e.target.closest?.('input,select,textarea')) return;
+    const k = km[e.key.toLowerCase()];
+    if (k) { keys.add(k); keyDir(); e.preventDefault(); }
+    else if (e.code === 'Space' || e.key === 'Enter') { e.preventDefault(); if (G.phase === 'idle') { handle('local', { t: 'hello' }); handle('local', { t: 'start', name: 'ผู้เล่นหน้าจอ' }); } else handle('local', { t: 'grab' }); }
+    else if (e.key.toLowerCase() === 'h') document.getElementById('tools').classList.toggle('hide');
+  });
+  addEventListener('keyup', e => { const k = km[e.key.toLowerCase()]; if (k) { keys.delete(k); keyDir(); } });
+
+  // admin settings
+  const prizeList = document.getElementById('prizeList'), colsEl = document.getElementById('cols'), winList = document.getElementById('winList');
+  const wrv = document.getElementById('wrv'), rdv = document.getElementById('rdv'), logoBox = document.getElementById('logoBox');
+  const boxSel = document.getElementById('boxSel'), boxName = document.getElementById('boxName'), bgBox = document.getElementById('bgBox');
+  let draft = null;
+  const cur = () => draft.boxes.find(b => b.id === draft.sel) || draft.boxes[0];
+  const prizeRow = p => `<div class="pr" data-id="${esc(p.id)}"><label class="pimg" style="background-image:${safeImg(p.img) ? `url('${safeImg(p.img)}')` : 'none'}">${safeImg(p.img) ? '' : '+ รูป'}<input type="file" accept="image/*" hidden></label><input class="pn" value="${esc(p.name)}" placeholder="ชื่อรางวัล" maxlength="40"><input class="pq" type="number" min="0" value="${Math.max(0, p.qty | 0)}" aria-label="จำนวน"><button type="button" class="pdel" aria-label="ลบ">✕</button></div>`;
+  const renderPrizes = () => { prizeList.innerHTML = draft.prizes.map(prizeRow).join('') || '<small>ยังไม่มีรางวัล — กด “+ เพิ่มรางวัล”</small>'; };
+  const renderWinners = () => { winList.innerHTML = winners.length ? winners.map(w => `<div><b>${esc(w.name)}</b> ${esc(w.prize)}<span>${esc(w.code)} · ${esc(clock(w.at))}</span></div>`).join('') : '<small>ยังไม่มีผู้ได้รางวัล</small>'; };
+  const renderBoxSel = () => { boxSel.innerHTML = draft.boxes.map(b => `<option value="${esc(b.id)}"${b.id === draft.sel ? ' selected' : ''}>${esc(b.name || 'ไม่มีชื่อ')}${b.id === S.activeBox ? ' (กำลังใช้)' : ''}</option>`).join(''); document.getElementById('boxDel').disabled = draft.boxes.length < 2; };
+  const renderCols = () => { colsEl.innerHTML = cur().colors.map((c, i) => `<input type="color" value="${esc(c)}" data-i="${i}" aria-label="สีที่ ${i + 1}">`).join('') + `<button type="button" id="addCol" aria-label="เพิ่มสี">+</button><button type="button" id="resetCol" style="width:auto;padding:0 10px">สีตามสไตล์ตู้</button>`; };
+  const renderImgs = () => { const b = cur(), lg = safeImg(b.logo), bg = safeImg(b.bgImg);
+    logoBox.style.backgroundImage = lg ? `url('${lg}')` : 'none'; logoBox.firstChild.textContent = lg ? '' : 'โลโก้';
+    bgBox.style.backgroundImage = bg ? `url('${bg}')` : 'none'; bgBox.firstChild.textContent = bg ? '' : 'อัปโหลดรูป';
+    document.getElementById('bgColorRow').style.display = form.bgType.value === 'color' ? '' : 'none';
+    document.getElementById('bgImgRow').style.display = form.bgType.value === 'image' ? '' : 'none'; };
+  const writeLook = () => { const b = cur(); boxName.value = b.name; form.title.value = b.title ?? ''; form.bgType.value = b.bgType || 'concrete'; form.bgColor.value = b.bgColor || '#e9dfd3';
+    form.theme.value = b.theme; form.pattern.value = b.pattern; form.shapes.checked = b.shapes !== false; renderBoxSel(); renderCols(); renderImgs(); };
+  const readLook = () => { const b = cur(); b.name = boxName.value.trim() || b.name; b.title = form.title.value.trim(); b.bgType = form.bgType.value; b.bgColor = form.bgColor.value;
+    b.theme = form.theme.value; b.pattern = form.pattern.value; b.shapes = form.shapes.checked; };
+  const readPrizes = () => { for (const row of prizeList.querySelectorAll('.pr')) { const p = draft.prizes.find(x => x.id === row.dataset.id); if (p) { p.name = row.querySelector('.pn').value.trim() || 'ของรางวัล'; p.qty = Math.max(0, parseInt(row.querySelector('.pq').value) || 0); } } };
+  const openSet = () => {
+    draft = { prizes: S.prizes.map(p => ({ ...p })), boxes: JSON.parse(JSON.stringify(S.boxes)), sel: S.activeBox };
+    form.diff.value = S.diff; form.win.value = S.win; wrv.textContent = S.win; form.radius.value = S.radius; rdv.textContent = (+S.radius).toFixed(2);
+    form.time.value = S.time; form.base.value = S.base; form.qrPos.value = S.qrPos; form.qrSize.value = S.qrSize;
+    renderPrizes(); renderWinners(); writeLook(); modal.classList.add('on');
+  };
+  boxSel.onchange = () => { readLook(); draft.sel = boxSel.value; writeLook(); };
+  boxName.oninput = () => { cur().name = boxName.value; const o = boxSel.selectedOptions[0]; if (o) o.textContent = boxName.value || 'ไม่มีชื่อ'; };
+  document.getElementById('boxNew').onclick = () => { readLook(); const b = newBox('กล่อง ' + (draft.boxes.length + 1)); draft.boxes.push(b); draft.sel = b.id; writeLook(); boxName.focus(); boxName.select(); };
+  document.getElementById('boxDup').onclick = () => { readLook(); const b = { ...JSON.parse(JSON.stringify(cur())), id: rid(), name: cur().name + ' (สำเนา)' }; draft.boxes.push(b); draft.sel = b.id; writeLook(); };
+  document.getElementById('boxDel').onclick = e => { if (draft.boxes.length < 2) return; if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'กดอีกครั้งเพื่อลบ'; setTimeout(() => { delete e.target.dataset.sure; e.target.textContent = 'ลบ'; }, 2500); return; }
+    delete e.target.dataset.sure; e.target.textContent = 'ลบ'; draft.boxes = draft.boxes.filter(b => b.id !== draft.sel); draft.sel = draft.boxes[0].id; writeLook(); };
+  form.bgType.onchange = renderImgs;
+  document.getElementById('bgIn').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { cur().bgImg = await shrinkFit(f, 1600); form.bgType.value = 'image'; } catch {} e.target.value = ''; renderImgs(); };
+  form.diff.onchange = () => { const d = DIFF[form.diff.value]; if (d) { form.win.value = d.win; wrv.textContent = d.win; form.radius.value = d.radius; rdv.textContent = d.radius.toFixed(2); } };
+  form.win.oninput = () => { wrv.textContent = form.win.value; form.diff.value = 'custom'; };
+  form.radius.oninput = () => { rdv.textContent = (+form.radius.value).toFixed(2); form.diff.value = 'custom'; };
+  form.theme.onchange = () => { cur().colors = THEMES[form.theme.value].colors.slice(); renderCols(); };
+  document.getElementById('addPrize').onclick = () => { readPrizes(); draft.prizes.push({ id: rid(), name: '', qty: 1, img: '' }); renderPrizes(); prizeList.querySelector('.pr:last-child .pn')?.focus(); };
+  prizeList.addEventListener('click', e => { const b = e.target.closest('.pdel'); if (!b) return; readPrizes(); draft.prizes = draft.prizes.filter(p => p.id !== b.closest('.pr').dataset.id); renderPrizes(); });
+  prizeList.addEventListener('change', async e => { if (e.target.type !== 'file' || !e.target.files[0]) return; readPrizes(); const p = draft.prizes.find(x => x.id === e.target.closest('.pr').dataset.id); try { p.img = await shrinkImage(e.target.files[0], 256); } catch {} renderPrizes(); });
+  colsEl.addEventListener('input', e => { if (e.target.dataset.i != null) cur().colors[+e.target.dataset.i] = e.target.value; });
+  colsEl.addEventListener('click', e => { if (e.target.id === 'addCol' && cur().colors.length < 10) { cur().colors.push('#ffffff'); renderCols(); } if (e.target.id === 'resetCol') { cur().colors = THEMES[form.theme.value].colors.slice(); renderCols(); } });
+  colsEl.addEventListener('contextmenu', e => { if (e.target.dataset.i != null && cur().colors.length > 1) { e.preventDefault(); cur().colors.splice(+e.target.dataset.i, 1); renderCols(); } });
+  document.getElementById('logoIn').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { cur().logo = await shrinkImage(f, 256, false); } catch {} e.target.value = ''; renderImgs(); };
+  document.getElementById('logoDel').onclick = () => { cur().logo = ''; renderImgs(); };
+  document.getElementById('copyWin').onclick = async e => { const txt = winners.map(w => `${clock(w.at)}\t${w.name}\t${w.prize}\t${w.code}`).join('\n'); try { await navigator.clipboard.writeText(txt); e.target.textContent = 'คัดลอกแล้ว ✓'; } catch { e.target.textContent = 'คัดลอกไม่ได้'; } setTimeout(() => e.target.textContent = 'คัดลอกรายชื่อ', 1800); };
+  document.getElementById('clearWin').onclick = e => { if (e.target.dataset.sure) { winners = []; save(); renderHud(); renderWinners(); delete e.target.dataset.sure; e.target.textContent = 'ล้างรายชื่อ'; } else { e.target.dataset.sure = 1; e.target.textContent = 'กดอีกครั้งเพื่อยืนยัน'; } };
+  document.getElementById('btnSet').onclick = openSet;
+  document.getElementById('closeSet').onclick = () => modal.classList.remove('on');
+  document.getElementById('newRoom').onclick = () => { S.room = rid(); save(); startPeer(); document.getElementById('newRoom').textContent = 'สร้าง QR ใหม่แล้ว ✓'; };
+  const lookKey = () => JSON.stringify(LOOK.map(k => S[k]));
+  form.onsubmit = async e => {
+    e.preventDefault(); readPrizes(); readLook();
+    const look = lookKey(), bs = S.base;
+    Object.assign(S, { diff: form.diff.value, win: +form.win.value, radius: +form.radius.value, time: Math.min(90, Math.max(10, +form.time.value || 30)),
+      base: form.base.value.trim(), prizes: draft.prizes, boxes: draft.boxes, qrPos: form.qrPos.value, qrSize: form.qrSize.value });
+    useBox(cur());
+    if (!save()) { banner('บันทึกไม่สำเร็จ', 'พื้นที่เก็บข้อมูลเต็ม ลองลบกล่องหรือใช้รูปที่เล็กลง', 4000); return; }
+    renderHud(); applyQR(); modal.classList.remove('on');
+    if (look !== lookKey()) { if (G.phase === 'idle') { building = true; await applyTheme(); building = false; } else banner('บันทึกแล้ว', 'กล่องใหม่จะแสดงหลังจบรอบนี้', 2000), pendingLook = true; }
+    if (bs !== S.base && peer?.open) showQR();
+    broadcast();
+  };
+  let pendingLook = false;
+  setInterval(async () => { if (pendingLook && G.phase === 'idle' && !building) { pendingLook = false; building = true; await applyTheme(); building = false; } }, 500);
+
+  building = true; await applyTheme(); building = false;
+  resize(); renderHud(); startPeer(); requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
